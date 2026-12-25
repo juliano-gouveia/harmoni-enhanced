@@ -6,17 +6,21 @@ from PySide6.QtWidgets import (
     QStatusBar, QLabel, QFrame, QPushButton
 )
 import os
+import sys
 
 from PySide6.QtCore import QEvent, Qt, QSize, QPointF, QRectF, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QMouseEvent, QPainter, QPen
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QIcon, QMouseEvent, QPainter, QPen
 
 from gui import notices
+from gui.resources.glyphs import glyph_icon
 from gui.styles import COLORS
+from gui.widgets import icon_button
 from gui.views.welcome_view import WelcomeView
 from gui.views.spotify_view import SpotifyView
 from gui.views.youtube_view import YouTubeView
 from gui.views.downloads_view import DownloadsView
 from gui.views.settings_view import SettingsView
+from gui.views.video_picker_view import VideoPickerView
 from gui.workers.download_queue import DownloadQueue
 from gui.workers.app_update_worker import AppUpdateCheckWorker
 from gui.workers.ytdlp_update_worker import YtdlpUpdateCheckWorker
@@ -29,7 +33,9 @@ class WindowButton(QPushButton):
     def __init__(self, kind: str, parent=None):
         super().__init__(parent)
         self.kind = kind
-        self.setFixedSize(46, 40)
+        # The button style's padding and minimum width would stretch it
+        self.setStyleSheet("padding: 0; border: none; min-width: 46px; max-width: 46px;")
+        self.setFixedSize(46, 44)
         self.setCursor(Qt.ArrowCursor)
         self.setFocusPolicy(Qt.NoFocus)
         self.setAttribute(Qt.WA_Hover, True)
@@ -111,7 +117,7 @@ class TitleBar(QWidget):
         super().__init__(parent)
         self.parent_window = parent
         self.setObjectName("titleBar")
-        self.setFixedHeight(40)
+        self.setFixedHeight(44)
         self._setup_ui()
 
     def _setup_ui(self):
@@ -119,14 +125,14 @@ class TitleBar(QWidget):
         from gui.resources.icons import get_app_icon
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 0, 0, 0)
+        layout.setContentsMargins(18, 0, 0, 0)
         layout.setSpacing(8)
 
         app_icon = get_app_icon()
         if not app_icon.isNull():
             icon_label = QLabel()
-            icon_label.setPixmap(app_icon.pixmap(20, 20))
-            icon_label.setFixedSize(22, 22)
+            icon_label.setPixmap(app_icon.pixmap(24, 24))
+            icon_label.setFixedSize(24, 24)
             icon_label.setStyleSheet("background: transparent;")
             layout.addWidget(icon_label)
 
@@ -141,16 +147,10 @@ class TitleBar(QWidget):
             f"background: transparent; font-size: 11px; font-weight: 500; color: {COLORS['text_muted']};")
         layout.addWidget(version_label)
 
-        divider = QFrame()
-        divider.setFixedSize(1, 16)
-        divider.setStyleSheet(f"background-color: {COLORS['border_light']};")
-        layout.addSpacing(6)
-        layout.addWidget(divider)
-        layout.addSpacing(6)
-
+        # The first entry of the sidebar ends where the page starts
+        layout.addSpacing(16)
         self.page_label = QLabel("Home")
-        self.page_label.setStyleSheet(
-            f"background: transparent; font-size: 13px; font-weight: 500; color: {COLORS['text_secondary']};")
+        self.page_label.setObjectName("muted")
         layout.addWidget(self.page_label)
 
         layout.addStretch()
@@ -183,9 +183,9 @@ class TitleBar(QWidget):
         """
         if downloading:
             text = f"Downloading {downloading}" + (f" · {pending} queued" if pending else "")
-            self.queue_chip.set_state(text, COLORS["accent_hover"], COLORS["text"], pulse=True)
+            self.queue_chip.set_state(text, COLORS["accent_bright"], COLORS["text"], pulse=True)
         elif pending:
-            self.queue_chip.set_state(f"Queue: {pending}", COLORS["accent_hover"], COLORS["text"])
+            self.queue_chip.set_state(f"Queue: {pending}", COLORS["accent_bright"], COLORS["text"])
         else:
             self.queue_chip.set_state("Queue: 0", COLORS["text_muted"])
 
@@ -243,6 +243,7 @@ class MainWindow(QMainWindow):
     RESIZE_MARGIN = 5
 
     NAV_ITEMS = ["Home", "Spotify", "YouTube", "Downloads", "Settings"]
+    NAV_ICONS = ["home", "music", "video", "download", "settings"]
 
     def __init__(self, config: dict):
         super().__init__()
@@ -257,8 +258,8 @@ class MainWindow(QMainWindow):
         self.setContentsMargins(self.RESIZE_MARGIN, self.RESIZE_MARGIN, self.RESIZE_MARGIN, self.RESIZE_MARGIN)
 
         self.setWindowTitle("HARMONI")
-        self.setMinimumSize(600, 400)
-        self.resize(1200, 700)
+        self.setMinimumSize(1120, 640)  # below this the Downloads controls overlap
+        self.resize(1240, 800)
 
         self._setup_ui()
         self._connect_signals()
@@ -288,7 +289,7 @@ class MainWindow(QMainWindow):
         # Content container
         content_widget = QWidget()
         content_layout = QHBoxLayout(content_widget)
-        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setContentsMargins(0, 0, 3, 0)
         content_layout.setSpacing(0)
 
         # Sidebar
@@ -298,7 +299,12 @@ class MainWindow(QMainWindow):
         # Content area with stacked widget
         self.view_stack = QStackedWidget()
         self._create_views()
-        content_layout.addWidget(self.view_stack, 1)
+        page = QFrame()
+        page.setObjectName("page")
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.addWidget(self.view_stack)
+        content_layout.addWidget(page, 1)
 
         main_v_layout.addWidget(content_widget, 1)
 
@@ -311,7 +317,9 @@ class MainWindow(QMainWindow):
         banner.setObjectName("updateBanner")
         banner.setStyleSheet("""
             #updateBanner {
-                background-color: #2f7d4f;
+                background-color: #1c6b4c;
+                border-radius: 10px;
+                margin: 0 3px 6px 10px;
             }
             #updateBanner QLabel {
                 color: white;
@@ -321,7 +329,7 @@ class MainWindow(QMainWindow):
         banner.setVisible(False)
 
         layout = QHBoxLayout(banner)
-        layout.setContentsMargins(16, 8, 12, 8)
+        layout.setContentsMargins(26, 6, 12, 12)
         layout.setSpacing(12)
 
         self.update_banner_label = QLabel("A new version of HARMONI is available.")
@@ -359,7 +367,7 @@ class MainWindow(QMainWindow):
         bar.setObjectName("noticeBar")
         bar.setVisible(False)
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(16, 8, 12, 8)
+        layout.setContentsMargins(26, 6, 12, 12)
         layout.setSpacing(12)
 
         self.notice_label = QLabel()
@@ -393,10 +401,11 @@ class MainWindow(QMainWindow):
         @param action_label: Button text, or "" for no button.
         @param action: Callable run by the button.
         """
-        colors = {"success": "#2f7d4f", "warning": COLORS["warning"], "info": COLORS["accent_pressed"]}
+        colors = {"success": "#1c6b4c", "warning": "#8a5410", "info": COLORS["accent_pressed"]}
         self.notice_bar.setStyleSheet(
-            f"#noticeBar {{ background-color: {colors.get(kind, colors['info'])}; }}"
-            "#noticeBar QLabel { color: white; font-size: 12px; }"
+            f"#noticeBar {{ background-color: {colors.get(kind, colors['info'])};"
+            " border-radius: 10px; margin: 0 3px 6px 10px; }"
+            "#noticeBar QLabel { color: white; font-size: 13px; }"
         )
         self.notice_label.setText(text)
         self._notice_action = action
@@ -466,13 +475,14 @@ class MainWindow(QMainWindow):
         """Create the sidebar navigation."""
         sidebar = QListWidget()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(180)
+        sidebar.setFixedWidth(224)
         sidebar.setIconSize(QSize(20, 20))
 
-        # Navigation items - clean text labels without emojis
-        for label in self.NAV_ITEMS:
-            item = QListWidgetItem(label)
-            item.setSizeHint(QSize(160, 48))
+        for label, icon in zip(self.NAV_ITEMS, self.NAV_ICONS):
+            item = QListWidgetItem(
+                glyph_icon(icon, COLORS["text_muted"], selected=COLORS["accent_bright"], size=20), f"  {label}"
+            )
+            item.setSizeHint(QSize(160, 46))
             sidebar.addItem(item)
 
         # Select first item by default
@@ -487,7 +497,7 @@ class MainWindow(QMainWindow):
         """
         panel = QWidget()
         panel.setObjectName("sidebarPanel")
-        panel.setFixedWidth(180)
+        panel.setFixedWidth(224)
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -498,20 +508,18 @@ class MainWindow(QMainWindow):
         actions.setSpacing(8)
         layout.addLayout(actions)
 
-        actions_label = QLabel("QUICK ACTIONS")
+        actions_label = QLabel("Quick actions")
         actions_label.setObjectName("sectionSmall")
         actions.addWidget(actions_label)
 
-        self.quick_start_btn = QPushButton("Start Downloads")
+        self.quick_start_btn = icon_button("Start Downloads", "play")
         self.quick_start_btn.clicked.connect(self._quick_start_downloads)
-        self.quick_retry_btn = QPushButton("Retry Failed")
-        self.quick_retry_btn.setObjectName("secondary")
+        self.quick_retry_btn = icon_button("Retry Failed", "retry", "secondary")
         self.quick_retry_btn.clicked.connect(self._quick_retry_failed)
-        open_folder_btn = QPushButton("Open Music Folder")
-        open_folder_btn.setObjectName("secondary")
+        open_folder_btn = icon_button("Music Folder", "folder", "secondary")
         open_folder_btn.clicked.connect(self._open_music_folder)
         for btn in (self.quick_start_btn, self.quick_retry_btn, open_folder_btn):
-            btn.setCursor(Qt.PointingHandCursor)
+            btn.setStyleSheet("padding: 8px 6px;")
             actions.addWidget(btn)
         return panel
 
@@ -520,9 +528,9 @@ class MainWindow(QMainWindow):
         pending = self.download_queue.pending_count
         failed = self.download_queue.failed_count
         running = self.downloads_view.worker is not None
-        self.quick_start_btn.setText(f"Start Downloads ({pending})" if pending else "Start Downloads")
+        self.quick_start_btn.setText(f"Start Downloads ({pending:,})" if pending else "Start Downloads")
         self.quick_start_btn.setEnabled(bool(pending) and not running)
-        self.quick_retry_btn.setText(f"Retry Failed ({failed})" if failed else "Retry Failed")
+        self.quick_retry_btn.setText(f"Retry Failed ({failed:,})" if failed else "Retry Failed")
         self.quick_retry_btn.setEnabled(bool(failed))
 
     def _quick_start_downloads(self):
@@ -551,6 +559,7 @@ class MainWindow(QMainWindow):
         self.youtube_view = YouTubeView(self.config, self.download_queue)
         self.downloads_view = DownloadsView(self.config, self.download_queue)
         self.settings_view = SettingsView(self.config)
+        self.video_picker_view = VideoPickerView(self.config)
 
         # Add views to stack (order matches sidebar)
         self.view_stack.addWidget(self.welcome_view)
@@ -558,20 +567,18 @@ class MainWindow(QMainWindow):
         self.view_stack.addWidget(self.youtube_view)
         self.view_stack.addWidget(self.downloads_view)
         self.view_stack.addWidget(self.settings_view)
+        # Opened from a failed download, so it has no sidebar entry
+        self.view_stack.addWidget(self.video_picker_view)
 
     def _create_status_bar(self):
         """Create the status bar."""
         status_bar = QStatusBar()
+        status_bar.setSizeGripEnabled(False)
         self.setStatusBar(status_bar)
 
         # Status label
         self.status_label = QLabel("Ready")
         status_bar.addWidget(self.status_label)
-
-        # Spacer
-        spacer = QWidget()
-        spacer.setFixedWidth(20)
-        status_bar.addWidget(spacer)
 
         import_btn = QPushButton("Import CSV")
         import_btn.setObjectName("ghost")
@@ -591,6 +598,14 @@ class MainWindow(QMainWindow):
         """Connect signals and slots."""
         # Sidebar navigation
         self.sidebar.currentRowChanged.connect(self._on_nav_changed)
+        # Clicking the selected entry again leaves the video picker
+        self.sidebar.itemClicked.connect(lambda item: self._on_nav_changed(self.sidebar.row(item)))
+
+        # Picking a video for a failed download
+        self.downloads_view.choose_video_requested.connect(self._open_video_picker)
+        self.video_picker_view.video_chosen.connect(self._on_video_chosen)
+        self.video_picker_view.remove_requested.connect(self._on_song_removed)
+        self.video_picker_view.closed.connect(lambda: self._navigate_to_view("downloads"))
 
         # Download queue updates
         self.download_queue.queue_updated.connect(self._update_download_count)
@@ -617,6 +632,22 @@ class MainWindow(QMainWindow):
         self.view_stack.setCurrentIndex(index)
         if 0 <= index < len(self.NAV_ITEMS):
             self.title_bar.set_page(self.NAV_ITEMS[index])
+
+    def showEvent(self, event):
+        """Ask Windows 11 for rounded window corners, which frameless windows don't get by themselves.
+
+        @param event: The Qt show event.
+        """
+        super().showEvent(event)
+        if sys.platform == "win32" and QGuiApplication.platformName() == "windows":
+            import ctypes
+            corner_preference, rounded = 33, ctypes.c_int(2)
+            try:
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    ctypes.c_void_p(int(self.winId())), corner_preference, ctypes.byref(rounded), 4
+                )
+            except OSError:
+                pass  # older Windows keeps square corners
 
     def changeEvent(self, event):
         """Keep the title bar's maximize button in sync with the window state."""
@@ -683,6 +714,58 @@ class MainWindow(QMainWindow):
             self.settings_view.focus_spotify_client_id()
         elif view_name in view_map:
             self.sidebar.setCurrentRow(view_map[view_name])
+            # The row may already be selected while the video picker is showing
+            self._on_nav_changed(view_map[view_name])
+
+    def _open_video_picker(self, item_id: str):
+        """Show YouTube results for a failed song.
+
+        @param item_id: Queue item to pick a video for.
+        """
+        item = self.download_queue.get_item(item_id)
+        if item is None:
+            return
+        if self.view_stack.currentWidget() is not self.video_picker_view:
+            self._navigate_to_view("downloads")
+        try:
+            self.video_picker_view.open_for(item)
+        except ImportError as e:
+            notices.notify(f"The built-in browser can't start on this computer: {e}", "warning")
+            return
+        self.view_stack.setCurrentWidget(self.video_picker_view)
+        self.title_bar.set_page("Choose Video")
+
+    def _on_video_chosen(self, item_id: str, video_id: str):
+        """Download the song from the picked video, then leave it.
+
+        @param item_id: Queue item the video is for.
+        @param video_id: YouTube video id.
+        """
+        next_item = self.download_queue.next_failed(item_id)
+        self.downloads_view.use_video(item_id, video_id)
+        self._leave_picked_song(next_item)
+
+    def _on_song_removed(self, item_id: str):
+        """Take a song out of the queue from the video picker, then leave it.
+
+        @param item_id: Queue item to remove.
+        """
+        item = self.download_queue.get_item(item_id)
+        next_item = self.download_queue.next_failed(item_id)
+        self.download_queue.remove_item(item_id)
+        if item:
+            notices.notify(f"Removed {item.artist} - {item.track} from the queue.")
+        self._leave_picked_song(next_item)
+
+    def _leave_picked_song(self, next_item):
+        """Open the next failed song when the user asked for that, or go back to Downloads.
+
+        @param next_item: Next failed queue item, or None when there are none left.
+        """
+        if next_item and self.config.get("video_picker_auto_next", False):
+            self._open_video_picker(next_item.id)
+        else:
+            self._navigate_to_view("downloads")
 
     def _update_download_count(self, *_):
         """Refresh the queue chip from the queue (pending and currently downloading)."""
@@ -701,9 +784,10 @@ class MainWindow(QMainWindow):
             # Update all views with the new config
             self.spotify_view.config = self.config
             self.youtube_view.config = self.config
-            self.downloads_view.config = self.config
+            self.downloads_view.use_config(self.config)
             self.welcome_view.config = self.config
             self.settings_view.config = self.config
+            self.video_picker_view.config = self.config
             self.status_label.setText("Settings saved successfully")
         except Exception as e:
             self.status_label.setText(f"Error reloading config: {e}")

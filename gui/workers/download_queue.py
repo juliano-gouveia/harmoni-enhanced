@@ -144,7 +144,7 @@ class DownloadQueue(QObject):
 
         Args:
             tracks: List of dicts with 'artist' and 'track' keys
-            playlist: Optional playlist name
+            playlist: Optional playlist name. Each track's own 'playlist' is used when this is not given
 
         Returns:
             List of created QueueItems
@@ -154,12 +154,21 @@ class DownloadQueue(QObject):
             artist = (track.get("artist") or "").strip()
             track_name = (track.get("track") or "").strip()
             if artist and track_name:
-                items.append(self._new_item(artist, track_name, playlist, track))
+                items.append(self._new_item(artist, track_name, playlist or track.get("playlist") or None, track))
         if items:
             self._items.extend(items)
             self.items_added.emit(items)
             self.queue_updated.emit(self.pending_count)
         return items
+
+    def restore_items(self, items: List[QueueItem]):
+        """Put items saved by an earlier session back in the queue.
+
+        @param items: Queue items to add as they are.
+        """
+        self._items.extend(items)
+        self.items_added.emit(items)
+        self.queue_updated.emit(self.pending_count)
 
     def get_item(self, item_id: str) -> Optional[QueueItem]:
         """Get an item by ID."""
@@ -213,6 +222,48 @@ class DownloadQueue(QObject):
             if item.status == DownloadStatus.PENDING:
                 return item
         return None
+
+    def next_failed(self, item_id: str) -> Optional[QueueItem]:
+        """Return the failed item after the given one, going round to the top of the list, or None.
+
+        @param item_id: Item to start from. It is never returned itself.
+        """
+        items = self.items
+        start = next((n for n, item in enumerate(items) if item.id == item_id), -1)
+        for item in items[start + 1:] + items[:max(start, 0)]:
+            if item.status == DownloadStatus.FAILED:
+                return item
+        return None
+
+    def finished_copy(self, item: QueueItem) -> Optional[str]:
+        """Return the file of the same Spotify song already downloaded for another playlist, or None.
+
+        @param item: Item about to be downloaded.
+        """
+        uri = item.track_data.get("uri")
+        if not uri or item.track_data.get("video_id"):
+            return None
+        for other in self.items:
+            if (other is not item and other.status == DownloadStatus.COMPLETED and other.file_path
+                    and other.track_data.get("uri") == uri):
+                return other.file_path
+        return None
+
+    def use_video(self, item_id: str, video_id: str) -> Optional[QueueItem]:
+        """Queue a failed item again with the YouTube video the user picked for it.
+
+        Returns the item, or None when it is gone or no longer failed.
+
+        @param item_id: Item to queue again.
+        @param video_id: YouTube video id to download.
+        """
+        item = self.get_item(item_id)
+        if item is None or item.status != DownloadStatus.FAILED:
+            return None
+        item.track_data["video_id"] = video_id
+        item.error_message = None
+        self.update_item_status(item_id, DownloadStatus.PENDING, progress=0)
+        return item
 
     def set_running(self, running: bool):
         """Set whether the queue is currently processing."""

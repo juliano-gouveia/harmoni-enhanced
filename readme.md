@@ -1,31 +1,53 @@
 
 ![HARMONI Main Window](gui/resources/icons/app/app_icon.ico)
-# HARMONI
+# HARMONI Enhanced
 
 A Python tool for downloading music from Spotify and YouTube using **yt-dlp**. Available as a standalone executable, desktop GUI application, or command-line interface.
 
 ![HARMONI Main Window](images/gui_main.png)
+
+Built for downloading very large libraries, such as filling an iPod with thousands of songs. This is an improved version of [HARMONI by Ssenseii](https://github.com/Ssenseii/harmoni).
+
+## What's new compared to the original
+
+| | Original | Enhanced |
+|---|---|---|
+| **Songs at once** | 1 | 1 to 8, with live progress for each |
+| **Closing the app** | The queue is lost | The queue is saved and carries on where it stopped |
+| **When a song can't be found** | Retry only | Pick the right YouTube video inside the app |
+| **Finding songs in the queue** | Scroll | Search, or show only failed, waiting or finished songs |
+| **Folders** | Everything in one folder | Optionally one folder per playlist, and a song in several playlists is downloaded once |
+| **Song details** | Basic tags | Cover, album, album artist, track number, year, genre, label and more, ready for iPods |
+| **Big queues** | Slow with thousands of songs | Several times faster, with about half the memory |
+| **Keeping your PC usable** | - | Memory limit, and downloads make way for your other programs |
+| **Look** | - | New dark design with album covers and a sound wave that fills as you download |
+
+It also retries downloads YouTube refuses with a 403 error, finds songs YouTube hides from short searches, and stops with a clear message when a setting is wrong instead of failing every song. The [changelog](changelog.md) has the full list.
 
 ## Features
 
 - **Desktop GUI** - Modern graphical interface with drag-and-drop Exportify support
 - **Spotify Integration** - Download from your playlists and liked songs via OAuth
 - **YouTube Downloads** - Download from links or search by artist/song
-- **Batch Downloads** - Download entire playlists with concurrent processing
+- **Parallel Downloads** - Download up to 8 songs at once, with live progress
+- **Queue That Survives a Restart** - Close the app and carry on later, even with thousands of songs
+- **Pick the Video Yourself** - When a song fails, choose the right YouTube video inside the app
+- **Queue Filters** - Show only failed, waiting or finished songs, or search the queue
+- **A Folder per Playlist** - Optionally save each source to its own folder. Songs in several playlists are downloaded once and copied
 - **Exportify Support** - Import playlists from CSV exports (easiest method!)
-- **Metadata Embedding** - Automatic ID3 tagging for MP3 files
+- **Full Metadata** - Artist, album, cover art, track number, year, genre and more, written so music players such as iPods can read them
 - **Library Management** - Duplicate detection, cleanup, and organization
 
 ## Installation Options
 
 ### Option 1: Standalone Executable (Easiest)
 
-Download from the [Releases](https://github.com/Ssenseii/harmoni/releases) page:
+Download from the [Releases](https://github.com/juliano-gouveia/harmoni-enhanced/releases) page:
 
-- **Windows**: `HARMONI.exe` — double-click to run
-- **macOS**: `HARMONI-macos-arm64.dmg` (Apple Silicon) — open the DMG and drag HARMONI to Applications
+- **Windows**: `HARMONI-Enhanced-Windows.zip` — unzip it anywhere and double-click `HARMONI.exe`
+- **macOS and Linux**: there is no ready-made app yet, so use the Python installation below
 
-No Python installation required. FFmpeg is bundled.
+No Python installation required. FFmpeg and yt-dlp are bundled. Windows may warn about an unknown publisher because the app is not signed.
 
 See [Standalone Guide](docs/guides/standalone.md) for details.
 
@@ -33,8 +55,8 @@ See [Standalone Guide](docs/guides/standalone.md) for details.
 
 ```bash
 # Clone and install
-git clone https://github.com/Ssenseii/harmoni.git
-cd harmoni
+git clone https://github.com/juliano-gouveia/harmoni-enhanced.git
+cd harmoni-enhanced
 pip install -r requirements.txt
 
 # Run the GUI
@@ -114,7 +136,7 @@ See the [docs/](docs/) folder for detailed guides:
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+MIT License - see [LICENSE](LICENSE) for details. HARMONI was created by [Ssenseii](https://github.com/Ssenseii/harmoni).
 
 ## Disclaimer
 

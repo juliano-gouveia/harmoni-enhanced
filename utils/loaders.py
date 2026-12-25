@@ -45,6 +45,7 @@ def _extract_csv_metadata(row: dict) -> dict:
         "track": track_name,
         "album": (row.get("Album Name") or "").strip(),
         "uri": (row.get("Track URI") or "").strip(),
+        "isrc": (row.get("ISRC") or "").strip(),
         
         # Extended metadata
         "release_date": (row.get("Release Date") or "").strip(),
@@ -92,10 +93,11 @@ def _extract_json_metadata(track: dict) -> dict:
 
 
 def parse_exportify_csv_for_queue(file_path: str) -> list:
-    """Parse an Exportify CSV into flat dicts (track/artist/album/playlist) for queueing.
+    """Parse an Exportify CSV into track dicts for queueing.
 
     This is a lighter-weight variant of load_exportify_tracks(), used by drag-and-drop
-    import, which keeps only the primary artist and tags each track with a playlist name.
+    import. "artist" keeps only the primary artist, used for searching and file names, "artists"
+    keeps them all for tagging, and each track carries its playlist name and other CSV details.
     """
     tracks = []
 
@@ -111,14 +113,17 @@ def parse_exportify_csv_for_queue(file_path: str) -> list:
             playlist_name = row.get("Playlist Name") or row.get("playlist_name") or os.path.basename(file_path)
 
             if track_name and artist_name:
+                all_artists = _normalize_artists(artist_name)
                 if ";" in artist_name:
                     artist_name = artist_name.split(";")[0].strip()
                 elif "," in artist_name:
                     artist_name = artist_name.split(",")[0].strip()
 
                 tracks.append({
+                    **_extract_csv_metadata(row),
                     "track": track_name.strip(),
                     "artist": artist_name.strip(),
+                    "artists": all_artists,
                     "album": album_name.strip() if album_name else "",
                     "playlist": playlist_name.replace(".csv", "").strip() if playlist_name else "Import",
                 })

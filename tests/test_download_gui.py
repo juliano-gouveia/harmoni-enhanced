@@ -20,7 +20,7 @@ if THIS_DIR not in sys.path:
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from downloader.ytdlp_command import DownloadResult
+from downloader.ytdlp_command import BAD_ARGS_PREFIX, DownloadResult
 from gui.views.downloads_view import DownloadsView
 from gui.workers.download_queue import DownloadQueue, DownloadStatus, QueueItem
 from gui.workers.download_worker import DownloadWorker, item_output_dir, sanitize_source_folder
@@ -158,7 +158,7 @@ class TestDownloadWorker(unittest.TestCase):
         release.set()
         with mock.patch(RUN_DOWNLOAD, side_effect=_blocking_run(proc, release)):
             worker.start()
-            self.assertTrue(_wait_until(lambda: worker._process is not None))
+            self.assertTrue(_wait_until(lambda: worker._processes))
             worker.cancel()
             self.assertTrue(worker.wait(5000))
         proc.terminate.assert_called()
@@ -247,12 +247,181 @@ class TestDownloadWorker(unittest.TestCase):
 
         self.assertEqual(rap.status, DownloadStatus.COMPLETED)
         self.assertEqual(pop.status, DownloadStatus.COMPLETED)
-        self.assertEqual(dirs, [
+        self.assertEqual(sorted(dirs), [
             ("Song One", os.path.join(self.tmp.name, "Rap")),
             ("Song Two", os.path.join(self.tmp.name, "Pop")),
         ])
         self.assertTrue(os.path.isdir(os.path.join(self.tmp.name, "Rap")))
         self.assertTrue(os.path.isdir(os.path.join(self.tmp.name, "Pop")))
+
+
+class TestParallelDownloads(unittest.TestCase):
+    setUp = TestDownloadWorker.setUp
+
+    def _run_tracking_overlap(self, queue, **config):
+        """Run the queue with a slow fake download and return the most songs that overlapped, and per-song overlap.
+
+        @param queue: Queue to run.
+        """
+        lock, running, peak, clashes = threading.Lock(), [], [0], []
+
+        def slow(track, *args, **kwargs):
+            with lock:
+                if track["track"] in running:
+                    clashes.append(track["track"])
+                running.append(track["track"])
+                peak[0] = max(peak[0], len(running))
+            time.sleep(0.1)
+            with lock:
+                running.remove(track["track"])
+            return SUCCESS
+
+        worker = DownloadWorker(queue, dict(self.config, **config))
+        with mock.patch(RUN_DOWNLOAD, side_effect=slow):
+            worker.run()
+        return peak[0], clashes
+
+    def test_downloads_up_to_the_limit_at_once(self):
+        for limit in (1, 3):
+            queue = DownloadQueue()
+            for i in range(8):
+                queue.add_track("Artist", f"Song {i}")
+            peak, _ = self._run_tracking_overlap(queue, parallel_downloads=limit)
+            self.assertEqual(peak, limit)
+            self.assertEqual(queue.completed_count, 8)
+
+    def test_same_song_from_two_sources_never_overlaps(self):
+        queue = DownloadQueue()
+        for source in ("Rap", "Pop", "Mix"):
+            queue.add_track("Artist", "Same", playlist=source)
+        queue.add_track("Artist", "Other")
+        peak, clashes = self._run_tracking_overlap(queue, parallel_downloads=4)
+        self.assertEqual(clashes, [])
+        self.assertEqual(peak, 2)
+        self.assertEqual(queue.completed_count, 4)
+
+    def test_cancel_stops_every_running_download(self):
+        queue = DownloadQueue()
+        items = [queue.add_track("Artist", f"Song {i}") for i in range(5)]
+        worker = DownloadWorker(queue, dict(self.config, parallel_downloads=3))
+        proc = _fake_process()
+        release = threading.Event()
+        release.set()
+        with mock.patch(RUN_DOWNLOAD, side_effect=_blocking_run(proc, release)):
+            worker.start()
+            self.assertTrue(_wait_until(lambda: len(worker._processes) == 3))
+            worker.cancel()
+            self.assertTrue(worker.wait(5000))
+        self.assertEqual(proc.terminate.call_count, 3)
+        self.assertEqual([i.status for i in items],
+                         [DownloadStatus.CANCELLED] * 3 + [DownloadStatus.PENDING] * 2)
+
+    def test_one_crashing_download_does_not_stop_the_rest(self):
+        queue = DownloadQueue()
+        bad = queue.add_track("Artist", "Bad")
+        good = queue.add_track("Artist", "Good")
+        worker = DownloadWorker(queue, self.config)
+        with mock.patch(RUN_DOWNLOAD, return_value=SUCCESS), \
+             mock.patch("gui.workers.download_worker.find_existing_track",
+                        side_effect=lambda d, t: 1 / 0 if t["track"] == "Bad" else None):
+            worker.run()
+        self.assertEqual(bad.status, DownloadStatus.FAILED)
+        self.assertEqual(good.status, DownloadStatus.COMPLETED)
+
+    def test_pause_starts_nothing_new_until_resumed(self):
+        queue = DownloadQueue()
+        for i in range(3):
+            queue.add_track("Artist", f"Song {i}")
+        worker = DownloadWorker(queue, self.config)
+        worker.pause()
+        with mock.patch(RUN_DOWNLOAD, return_value=SUCCESS) as run:
+            worker.start()
+            time.sleep(0.3)
+            run.assert_not_called()
+            worker.resume()
+            self.assertTrue(worker.wait(5000))
+        self.assertEqual(queue.completed_count, 3)
+
+
+class TestCopyAndProgress(unittest.TestCase):
+    setUp = TestDownloadWorker.setUp
+
+    def _two_playlists(self, **second):
+        """Queue one song for Rap and Pop, with the Rap file on disk, and return the Pop item and the worker."""
+        self.config["save_by_source_folder"] = True
+        os.makedirs(os.path.join(self.tmp.name, "Rap"))
+        path = os.path.join(self.tmp.name, "Rap", "A - B.mp3")
+        with open(path, "wb") as f:
+            f.write(b"song")
+        queue = DownloadQueue()
+        track = {"artist": "A", "track": "B", "uri": "spotify:track:1"}
+        [rap], [pop] = queue.add_tracks([track], "Rap"), queue.add_tracks([dict(track, **second)], "Pop")
+        queue.update_item_status(rap.id, DownloadStatus.COMPLETED, file_path=path)
+        return pop, DownloadWorker(queue, self.config)
+
+    def test_song_from_another_playlist_is_copied(self):
+        pop, worker = self._two_playlists()
+        with mock.patch(RUN_DOWNLOAD) as run, mock.patch("gui.workers.download_worker.is_cut_off", return_value=False):
+            worker.run()
+        run.assert_not_called()
+        self.assertEqual(pop.file_path, os.path.join(self.tmp.name, "Pop", "A - B.mp3"))
+        with open(pop.file_path, "rb") as f:
+            self.assertEqual(f.read(), b"song")
+        self.assertEqual(os.listdir(os.path.join(self.tmp.name, "Pop")), ["A - B.mp3"])
+
+    def test_different_song_picked_video_or_format_is_downloaded(self):
+        for second, fmt in (({"uri": "spotify:track:2"}, "mp3"), ({"video_id": "a" * 11}, "mp3"), ({}, "flac")):
+            with self.subTest(second=second, fmt=fmt), tempfile.TemporaryDirectory() as folder:
+                self.tmp, self.config["output_dir"] = mock.Mock(), folder
+                self.tmp.name, self.config["audio_format"] = folder, fmt
+                _, worker = self._two_playlists(**second)
+                with mock.patch(RUN_DOWNLOAD, return_value=SUCCESS) as run:
+                    worker.run()
+                run.assert_called_once()
+
+    def test_memory_limit_downloads_one_song_at_a_time(self):
+        queue = DownloadQueue()
+        for n in range(4):
+            queue.add_track("A", str(n))
+        worker = DownloadWorker(queue, dict(self.config, parallel_downloads=4, memory_limit_gb=1))
+        held, running, most = [], [], []
+        worker.held_changed.connect(held.append)
+
+        def download(*args, **kwargs):
+            running.append(1)
+            most.append(len(running))
+            time.sleep(0.15)
+            running.pop()
+            return DownloadResult(False, None, "no")
+
+        with mock.patch(RUN_DOWNLOAD, side_effect=download), \
+                mock.patch("utils.memory.app_memory_mb", return_value=5000):
+            worker.run()
+        self.assertEqual(len(most), 4)
+        self.assertEqual(max(most), 1)
+        self.assertIn("1 GB memory limit", held[0])
+
+    def test_a_bad_setting_stops_the_queue_and_keeps_the_songs(self):
+        queue = DownloadQueue()
+        items = [queue.add_track("A", str(n)) for n in range(20)]
+        worker = DownloadWorker(queue, self.config)
+        error = BAD_ARGS_PREFIX + "no such option"
+        with mock.patch(RUN_DOWNLOAD, return_value=mock.Mock(success=False, path=None, error=error)) as run:
+            worker.run()
+        self.assertLessEqual(run.call_count, 8)
+        self.assertEqual({i.status for i in items}, {DownloadStatus.PENDING})
+        self.assertEqual(worker.stop_reason, error)
+
+    def test_progress_comes_from_yt_dlp_output(self):
+        item = QueueItem(id="1", artist="A", track="B")
+        worker = DownloadWorker(DownloadQueue(), self.config)
+        seen = []
+        worker.track_progress.connect(lambda item_id, progress: seen.append((item_id, progress)))
+        hook = worker._progress_hook(item)
+        for line in ("[youtube] x: Downloading", "[download]   0.1% of 3MiB", "[download]  50.0% of 3MiB",
+                     "[download]  51.0% of 3MiB", "[download] 100% of 3MiB in 00:01", "[download] Destination: 9%"):
+            hook(line)
+        self.assertEqual(seen, [("1", 45), ("1", 90)])
 
 
 class TestDownloadsView(unittest.TestCase):
@@ -288,7 +457,7 @@ class TestDownloadsView(unittest.TestCase):
              mock.patch("gui.views.downloads_view.DownloadWorker", side_effect=DownloadWorker) as ctor:
             self.view._start_downloads()
             worker = self.view.worker
-            self.assertTrue(_wait_until(lambda: worker._process is not None))
+            self.assertTrue(_wait_until(lambda: worker._processes))
 
             self.view._cancel_downloads()
             proc.terminate.assert_called()
@@ -379,7 +548,7 @@ class TestDownloadsView(unittest.TestCase):
         with mock.patch(RUN_DOWNLOAD, side_effect=_blocking_run(proc, release)):
             self.view._start_downloads()
             worker = self.view.worker
-            self.assertTrue(_wait_until(lambda: worker._process is not None))
+            self.assertTrue(_wait_until(lambda: worker._processes))
             with mock.patch.object(worker, "wait", wraps=worker.wait) as wait:
                 self.view._clear_all()
             self._finish_worker()
@@ -390,6 +559,89 @@ class TestDownloadsView(unittest.TestCase):
         self.assertEqual(self.queue.items, [])
         self.assertEqual(self.view.table.rowCount(), 0)
         self.assertTrue(self.view.start_btn.isEnabled())
+
+    def test_songs_at_once_is_saved_and_follows_config(self):
+        with mock.patch("config.save_config") as save:
+            self.view.parallel_spin.setValue(6)
+        self.assertEqual(self.config["parallel_downloads"], 6)
+        save.assert_called_once()
+        self.config["parallel_downloads"] = 2
+        self.view.show()
+        self.addCleanup(self.view.hide)
+        self.assertEqual(self.view.parallel_spin.value(), 2)
+
+    def _shown(self):
+        """Return the track names of the visible rows."""
+        table = self.view.table
+        return [table.item(r, 1).text() for r in range(table.rowCount()) if not table.isRowHidden(r)]
+
+    def test_saved_settings_reach_running_downloads(self):
+        self.view.worker = mock.Mock(config=self.config)
+        self.view.use_config({"ytdlp_extra_args": ""})
+        self.assertIs(self.view.worker.config, self.view.config)
+        self.view.worker = None
+
+    def test_only_downloading_rows_have_a_progress_bar(self):
+        item = self.queue.add_track("A", "B")
+        self.assertIsNone(self.view.table.cellWidget(0, 4))
+        self.queue.update_item_status(item.id, DownloadStatus.DOWNLOADING, progress=0)
+        self.view._on_track_progress(item.id, 45)
+        self.assertEqual(self.view.table.cellWidget(0, 4).value(), 45)
+        self.queue.update_item_status(item.id, DownloadStatus.COMPLETED, progress=100)
+        self.view._on_track_progress(item.id, 90)
+        self.assertIsNone(self.view.table.cellWidget(0, 4))
+
+    def test_clear_done_keeps_the_rest_in_place(self):
+        items = [self.queue.add_track("A", t) for t in ("One", "Two", "Three")]
+        self.queue.update_item_status(items[0].id, DownloadStatus.COMPLETED)
+        self.view._clear_completed()
+        self.queue.update_item_status(items[2].id, DownloadStatus.FAILED, error_message="boom")
+        self.assertEqual(self._shown(), ["Two", "Three"])
+        self.assertEqual(self.view.table.item(1, 3).text(), "Failed")
+
+    def test_failed_only_filter_follows_status_changes(self):
+        a, b, c = (self.queue.add_track("Artist", t) for t in ("One", "Two", "Three"))
+        self.queue.update_item_status(a.id, DownloadStatus.FAILED, error_message="boom")
+        self.view.status_filter.setCurrentText("Failed only")
+        self.assertEqual(self._shown(), ["One"])
+
+        self.queue.update_item_status(c.id, DownloadStatus.FAILED, error_message="boom")
+        self.queue.add_track("Artist", "Four")
+        self.assertEqual(self._shown(), ["One", "Three"])
+
+        self.queue.retry_failed()
+        self.assertEqual(self._shown(), [])
+        self.view.status_filter.setCurrentText("All songs")
+        self.assertEqual(self._shown(), ["One", "Two", "Three", "Four"])
+
+    def test_text_filter_matches_artist_track_or_source(self):
+        self.queue.add_track("Beyoncé", "Halo", playlist="Pop")
+        self.queue.add_track("Usher", "Yeah", playlist="RnB")
+        self.queue.add_track("Halogen", "Song")
+        for text, shown in (("HALO", ["Halo", "Song"]), ("rnb", ["Yeah"]), ("ush", ["Yeah"]), ("zzz", []),
+                            ("", ["Halo", "Yeah", "Song"])):
+            self.view.text_filter.setText(text)
+            self.assertEqual(self._shown(), shown, text)
+
+    def test_filtering_does_not_change_what_downloads(self):
+        self.queue.add_track("Artist", "One")
+        self.view.status_filter.setCurrentText("Failed only")
+        with mock.patch(RUN_DOWNLOAD, return_value=SUCCESS):
+            self.view._start_downloads()
+            self._finish_worker()
+        self.assertEqual(self.queue.completed_count, 1)
+
+    def test_quitting_stops_running_downloads(self):
+        self.queue.add_track("Artist A", "Song One")
+        release = threading.Event()
+        release.set()
+        with mock.patch(RUN_DOWNLOAD, side_effect=_blocking_run(_fake_process(), release)):
+            self.view._start_downloads()
+            worker = self.view.worker
+            self.assertTrue(_wait_until(lambda: worker._processes))
+            self.view._stop_for_quit()
+            self.assertTrue(worker.isFinished())
+            self._finish_worker()
 
     def test_save_by_source_checkbox_follows_config_when_shown(self):
         with mock.patch("config.save_config"):

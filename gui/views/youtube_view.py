@@ -34,54 +34,44 @@ class YouTubeView(QWidget):
 
         scroll_widget = QWidget()
         layout = QVBoxLayout(scroll_widget)
-        layout.setContentsMargins(40, 30, 40, 30)
-        layout.setSpacing(20)
+        layout.setContentsMargins(32, 24, 32, 28)
+        layout.setSpacing(16)
 
         # Title
-        title = QLabel("YouTube Download")
+        title = QLabel("YouTube")
         title.setObjectName("title")
         layout.addWidget(title)
 
-        subtitle = QLabel("Download music from YouTube by URL or search query")
+        subtitle = QLabel("Add songs by name, or paste a video link.")
         subtitle.setObjectName("subtitle")
         layout.addWidget(subtitle)
 
         # Single URL/Search Group
-        single_group = QGroupBox("Download Single Track")
-        single_layout = QVBoxLayout(single_group)
-        single_layout.setSpacing(12)
-
-        url_label = QLabel("URL or search query")
-        url_label.setObjectName("muted")
-        single_layout.addWidget(url_label)
-
+        single_group = QGroupBox("Add one song")
+        single_layout = QHBoxLayout(single_group)
+        single_layout.setSpacing(10)
         self.url_input = QLineEdit()
-        self.url_input.setPlaceholderText("Enter YouTube URL or search query (e.g., 'Artist - Song Name')")
+        self.url_input.setPlaceholderText("Artist - Song name, or a YouTube link")
         self.url_input.returnPressed.connect(self._add_single_to_queue)
-        single_layout.addWidget(self.url_input)
-
-        single_btn_layout = QHBoxLayout()
-        single_btn_layout.addStretch()
+        single_layout.addWidget(self.url_input, 1)
         add_btn = QPushButton("Add to Queue")
         add_btn.clicked.connect(self._add_single_to_queue)
-        single_btn_layout.addWidget(add_btn)
-        single_layout.addLayout(single_btn_layout)
+        single_layout.addWidget(add_btn)
 
         layout.addWidget(single_group)
 
         # Batch input group
-        batch_group = QGroupBox("Batch Download")
+        batch_group = QGroupBox("Add several songs")
         batch_layout = QVBoxLayout(batch_group)
         batch_layout.setSpacing(12)
 
-        help_label = QLabel("Enter multiple search queries, one per line (format: Artist - Track Name)")
+        help_label = QLabel("One song per line, written as Artist - Song name.")
         help_label.setObjectName("muted")
         help_label.setWordWrap(True)
         batch_layout.addWidget(help_label)
 
         self.batch_input = QTextEdit()
         self.batch_input.setPlaceholderText(
-            "Example:\n"
             "The Weeknd - Blinding Lights\n"
             "Dua Lipa - Levitating\n"
             "Ed Sheeran - Shape of You"
@@ -112,10 +102,9 @@ class YouTubeView(QWidget):
         tips_layout.setSpacing(8)
 
         tips_text = QLabel(
-            "- For best results, use the format: Artist - Track Name\n"
-            "- YouTube URLs are also supported (paste the full URL)\n"
-            "- The search will find the first matching result on YouTube\n"
-            "- Check the Downloads tab to monitor progress"
+            "Songs written as Artist - Song name are found most reliably.\n"
+            "If the wrong version downloads, paste the link of the right video instead.\n"
+            "Songs wait on the Downloads page until you press Start Downloads."
         )
         tips_text.setWordWrap(True)
         tips_text.setObjectName("subtitle")

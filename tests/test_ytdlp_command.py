@@ -234,6 +234,22 @@ class TestRunDownload(unittest.TestCase):
         self.assertEqual(result.error, "yt-dlp exited with code 2")
 
 
+    def test_refused_arguments_name_the_problem_and_run_once(self):
+        for name in ("yt-dlp", "yt-dlp.exe"):
+            output = f"Usage: {name} [OPTIONS]\n\n{name}: error: no such option: --cookies-from-broswer\n"
+            with mock.patch("subprocess.Popen", return_value=_fake_proc(2, output)) as popen:
+                result = run_download(self.track, self.out, "mp3", {})
+            self.assertEqual(result.error, ytdlp_command.BAD_ARGS_PREFIX + "no such option: --cookies-from-broswer")
+            popen.assert_called_once()
+
+    def test_locked_browser_cookies_are_a_settings_problem(self):
+        output = "ERROR: Could not copy Chrome cookie database. See  https://github.com/yt-dlp/yt-dlp/issues/7271\n"
+        with mock.patch("subprocess.Popen", return_value=_fake_proc(1, output)):
+            result = run_download(self.track, self.out, "mp3", {})
+        self.assertTrue(result.error.startswith(ytdlp_command.BAD_ARGS_PREFIX))
+        self.assertIn("Firefox", result.error)
+
+
 class TestExtraArgsWarning(unittest.TestCase):
     def test_unparseable_extra_args_logs_a_warning(self):
         with mock.patch.object(ytdlp_args, "log_warning") as warn:

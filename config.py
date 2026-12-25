@@ -42,6 +42,9 @@ DEFAULT_CONFIG = {
     "ffmpeg_extra_args": "",
     "match_duration_tolerance": 15,
     "save_by_source_folder": False,
+    "parallel_downloads": 4,
+    "memory_limit_gb": 2,
+    "video_picker_auto_next": False,
 
     # Sync behavior
     "sync_write_tracks_json": True,
@@ -50,7 +53,7 @@ DEFAULT_CONFIG = {
 
     # Enhanced metadata options
     "enable_metadata_embedding": True,
-    "metadata_template": "basic",
+    "metadata_template": "comprehensive",
     "auto_metadata_embedding": True,
     "enable_musicbrainz_lookup": True,
     "musicbrainz_rate_limit": True,
@@ -149,6 +152,9 @@ CONFIG_SCHEMA = {
     "ffmpeg_extra_args": {"type": str, "required": False},
     "match_duration_tolerance": {"type": (int, float), "required": False, "min": 0, "max": 120},
     "save_by_source_folder": {"type": bool, "required": False},
+    "parallel_downloads": {"type": int, "required": False, "min": 1, "max": 8},
+    "memory_limit_gb": {"type": int, "required": False, "min": 0, "max": 64},
+    "video_picker_auto_next": {"type": bool, "required": False},
 
     "sync_write_tracks_json": {"type": bool, "required": False},
     "auto_sync_enabled": {"type": bool, "required": False},

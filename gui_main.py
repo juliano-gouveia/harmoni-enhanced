@@ -73,6 +73,7 @@ def create_default_config():
 
 def configure_bundled_binaries():
     """Add bundled/custom bin directories to PATH so ffmpeg and yt-dlp are found."""
+    import shutil
     import sys
     import stat
 
@@ -127,6 +128,11 @@ def configure_bundled_binaries():
         current = os.environ.get('PATH', '')
         os.environ['PATH'] = os.pathsep.join(paths_to_add) + os.pathsep + current
 
+    # yt-dlp installed with pip sits next to Python, which is only on PATH in an activated environment
+    python_bin = os.path.dirname(sys.executable)
+    if not getattr(sys, 'frozen', False) and not shutil.which('yt-dlp') and shutil.which('yt-dlp', path=python_bin):
+        os.environ['PATH'] = os.environ.get('PATH', '') + os.pathsep + python_bin
+
 
 def check_ffmpeg():
     """Check if FFmpeg is available."""
@@ -172,6 +178,9 @@ def main():
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
 
+    # Lets the video picker load its browser engine later, when it is first opened
+    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
+
     # Create application
     app = QApplication(sys.argv)
     app.setApplicationName("HARMONI")
@@ -197,16 +206,19 @@ def main():
         )
         sys.exit(1)
 
-    # The native windows11 style paints its own accent bar on every selected cell under the stylesheet.
-    app.setStyle("Fusion")
-    from gui.styles import get_stylesheet
-    app.setStyleSheet(get_stylesheet())
+    from gui.styles import apply_theme
+    apply_theme(app)
 
     # Create and show main window
     from gui.main_window import MainWindow
     from gui.resources.icons import get_app_icon
 
     window = MainWindow(config)
+
+    # Bring back the queue from last time and keep it saved
+    from constants import QUEUE_FILE
+    from gui.workers.queue_storage import QueueStorage
+    QueueStorage(window.download_queue, QUEUE_FILE, parent=window)
 
     # Set application icon
     app_icon = get_app_icon()

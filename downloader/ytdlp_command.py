@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -16,6 +17,18 @@ from utils.ytdlp_args import build_extra_ytdlp_args
 
 DEFAULT_DURATION_TOLERANCE = 15
 MAX_DOWNLOADS_REACHED = 101
+FORBIDDEN_RETRY_DELAY = 2
+
+
+_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
+def is_video_id(value) -> bool:
+    """Return whether value looks like a YouTube video id.
+
+    @param value: Value to check.
+    """
+    return isinstance(value, str) and bool(_VIDEO_ID.fullmatch(value))
 
 
 @dataclass
@@ -180,7 +193,9 @@ def build_search_command(
 ) -> list[str]:
     """Return the yt-dlp argv that searches YouTube for a track and saves it as audio.
 
-    @param track: Track dict with artist, track and optionally duration_ms.
+    A track with a video_id uses that video whatever its length, with no search.
+
+    @param track: Track dict with artist, track and optionally duration_ms and video_id.
     @param output_dir: Folder the audio file is written to.
     @param audio_format: Target audio format such as mp3 or flac.
     @param config: App config, read for ytdlp_path, match_duration_tolerance and extra args.
@@ -195,7 +210,9 @@ def build_search_command(
     cmd = [(config.get("ytdlp_path") or "").strip() or "yt-dlp"]
 
     seconds = _duration_seconds(track)
-    if seconds is None:
+    if is_video_id(track.get("video_id")):
+        cmd.append(f"https://www.youtube.com/watch?v={track['video_id']}")
+    elif seconds is None:
         cmd.append(f"ytsearch1:{query}")
     else:
         tolerance = _duration_tolerance(config)
@@ -219,7 +236,8 @@ def build_search_command(
 
 NO_JS_RUNTIME_MESSAGE = "Signed-in YouTube downloads need Node.js 20+ or Deno installed."
 SIGN_IN_HINT = (
-    "Add --cookies-from-browser chrome (or firefox, edge) to Extra yt-dlp arguments in Settings. "
+    "Add --cookies-from-browser firefox to Extra yt-dlp arguments in Settings, with Firefox signed in to YouTube. "
+    "Chrome and Edge usually keep their cookies locked on Windows. "
     "This needs Node.js 20+ or Deno installed."
 )
 NO_RESULTS_MESSAGE = (
@@ -236,6 +254,29 @@ _ERROR_PATTERNS = (
     (("does not pass filter",), "No search result matched the track length."),
     (("no video results", "no results"), "No YouTube results for this track."),
 )
+
+
+# Starts every error that comes from the user's own yt-dlp arguments, which would fail every other song as well
+BAD_ARGS_PREFIX = "Check Extra yt-dlp arguments in Settings: "
+_COOKIE_ERRORS = ("cookie database", "cookies database", "failed to load cookies", "failed to decrypt with dpapi",
+                  "unsupported browser")
+
+
+def _bad_args_error(lines: list[str]) -> Optional[str]:
+    """Return a message when yt-dlp refused its arguments or could not read the cookies, otherwise None.
+
+    @param lines: Output lines from yt-dlp.
+    """
+    for line in lines:
+        _, refused, reason = line.partition("yt-dlp: error: ")
+        if not refused:
+            _, refused, reason = line.partition("yt-dlp.exe: error: ")
+        if refused:
+            return BAD_ARGS_PREFIX + reason.strip()
+        if line.startswith("ERROR:") and any(text in line.lower() for text in _COOKIE_ERRORS):
+            return (BAD_ARGS_PREFIX + "yt-dlp could not read the browser's cookies. Chrome and Edge usually keep them "
+                    "locked on Windows, Firefox works.")
+    return None
 
 
 def describe_ytdlp_error(lines: list[str], fallback: str) -> str:
@@ -296,6 +337,7 @@ FINAL_ERRORS = (
     "Could not start yt-dlp",
     "FFmpeg not found",
     "YouTube is rate limiting",
+    BAD_ARGS_PREFIX,
 )
 
 
@@ -328,12 +370,18 @@ def _run_once(
             text=True,
             encoding="utf-8",
             errors="replace",
-            **hidden_subprocess_kwargs(),
+            **hidden_subprocess_kwargs(background=True),
         )
     except FileNotFoundError:
         return DownloadResult(False, None, "yt-dlp not found. Please install yt-dlp.")
     except OSError as e:
         return DownloadResult(False, None, f"Could not start yt-dlp: {e}")
+
+    if sys.platform != "win32":
+        try:
+            os.setpriority(os.PRIO_PROCESS, process.pid, 10)
+        except (OSError, TypeError):
+            pass  # it already ended, or the system does not allow it
 
     if popen_hook:
         popen_hook(process)
@@ -357,6 +405,9 @@ def _run_once(
         return DownloadResult(False, None, "Cancelled")
 
     if returncode not in (0, MAX_DOWNLOADS_REACHED):
+        bad_args = _bad_args_error(lines)
+        if bad_args:
+            return DownloadResult(False, None, bad_args)
         return DownloadResult(False, None, describe_ytdlp_error(lines, f"yt-dlp exited with code {returncode}"))
 
     path = find_downloaded_audio_path(output_dir, base_filename)
@@ -403,7 +454,8 @@ def run_download(
     if "--extractor-args" not in extra:
         attempts.append(extra + ["--extractor-args", RETRY_PLAYER_CLIENTS])
     simple = _simplified_title(title)
-    titles = [None] + ([simple] if simple and simple != title else [])
+    chosen = is_video_id(track.get("video_id"))
+    titles = [None] + ([simple] if simple and simple != title and not chosen else [])
 
     result = DownloadResult(False, None, "yt-dlp finished but no audio file was found.")
     first_error = None
@@ -411,7 +463,20 @@ def run_download(
         for args in attempts:
             cmd = build_search_command(track, output_dir, audio_format, config, title=search_title, extra_args=args)
             result = _run_once(cmd, output_dir, base_filename, tolerance, popen_hook, cancel_check, output_hook)
+            # YouTube rejects some download links at random, and running again gets a fresh link.
+            if "HTTP Error 403" in (result.error or "") and not (cancel_check and cancel_check()):
+                time.sleep(FORBIDDEN_RETRY_DELAY)
+                result = _run_once(cmd, output_dir, base_filename, tolerance, popen_hook, cancel_check, output_hook)
             if result.success or result.error.startswith(FINAL_ERRORS):
                 return result
             first_error = first_error or result.error
+
+    # YouTube hides every result for some short searches it finds suggestive, and a longer query brings them back.
+    if first_error == NO_RESULTS_MESSAGE and not chosen:
+        cmd = build_search_command(
+            track, output_dir, audio_format, config, title=f"{simple or title} official audio", extra_args=extra
+        )
+        result = _run_once(cmd, output_dir, base_filename, tolerance, popen_hook, cancel_check, output_hook)
+        if result.success or result.error == "Cancelled":
+            return result
     return DownloadResult(False, None, first_error or result.error)

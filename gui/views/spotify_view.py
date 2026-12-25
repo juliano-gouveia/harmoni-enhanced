@@ -3,7 +3,7 @@
 import os
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QTableWidget, QTableWidgetItem,
+    QPushButton, QTableWidgetItem,
     QHeaderView, QListWidget, QListWidgetItem,
     QSplitter, QProgressBar, QMessageBox,
     QCheckBox, QAbstractItemView, QMenu, QLineEdit
@@ -15,6 +15,8 @@ from gui.workers.download_queue import DownloadQueue
 from gui.workers.spotify_worker import SpotifyWorker
 from gui.dialogs import oauth_dialog
 from gui.notices import QUEUED_HINT, notify
+from gui.styles import COLORS
+from gui.widgets import HintList, HintTable
 from gui.dialogs.oauth_dialog import FunctionThread, SpotifyOAuthDialog
 from spotify_api.auth import SpotifyPKCEAuth, check_spotify_credentials
 from spotify_api.client import NETWORK_ERROR_STATUS, SessionTokenManager, SpotifyClient
@@ -86,8 +88,8 @@ class SpotifyView(QWidget):
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(40, 30, 40, 30)
-        layout.setSpacing(20)
+        layout.setContentsMargins(32, 24, 32, 20)
+        layout.setSpacing(16)
 
         # Header
         header_layout = QHBoxLayout()
@@ -123,7 +125,7 @@ class SpotifyView(QWidget):
         # Left panel - Playlists
         left_panel = QWidget()
         left_layout = QVBoxLayout(left_panel)
-        left_layout.setContentsMargins(0, 0, 10, 0)
+        left_layout.setContentsMargins(0, 0, 12, 0)
 
         playlists_label = QLabel("Playlists")
         playlists_label.setObjectName("section")
@@ -131,7 +133,8 @@ class SpotifyView(QWidget):
 
         link_row = QHBoxLayout()
         self.link_input = QLineEdit()
-        self.link_input.setPlaceholderText("Paste a Spotify playlist, album or track link")
+        self.link_input.setPlaceholderText("Paste a Spotify link")
+        self.link_input.setToolTip("A link to a playlist, album or track")
         self.link_input.returnPressed.connect(self._open_link)
         link_row.addWidget(self.link_input, 1)
         open_link_btn = QPushButton("Open")
@@ -158,7 +161,7 @@ class SpotifyView(QWidget):
         left_layout.addLayout(btn_row)
 
         # Playlist list
-        self.playlist_list = QListWidget()
+        self.playlist_list = HintList("music", "Paste a link above, or connect to Spotify to see your playlists.")
         self.playlist_list.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.playlist_list.itemClicked.connect(self._on_playlist_clicked)
         self.playlist_list.itemDoubleClicked.connect(self._on_playlist_selected)
@@ -182,7 +185,7 @@ class SpotifyView(QWidget):
         # Right panel - Tracks
         right_panel = QWidget()
         right_layout = QVBoxLayout(right_panel)
-        right_layout.setContentsMargins(10, 0, 0, 0)
+        right_layout.setContentsMargins(12, 0, 0, 0)
 
         # Tracks header
         tracks_header = QHBoxLayout()
@@ -198,7 +201,10 @@ class SpotifyView(QWidget):
         right_layout.addLayout(tracks_header)
 
         # Tracks table
-        self.tracks_table = QTableWidget()
+        self.tracks_table = HintTable("music", "Songs from the playlist you open show up here.")
+        self.tracks_table.verticalHeader().setDefaultSectionSize(44)
+        self.tracks_table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.tracks_table.horizontalHeader().setHighlightSections(False)
         self.tracks_table.setColumnCount(4)
         self.tracks_table.setHorizontalHeaderLabels(["", "Artist", "Track", "Album"])
         self.tracks_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Fixed)
@@ -230,7 +236,7 @@ class SpotifyView(QWidget):
         splitter.addWidget(right_panel)
 
         # Set splitter proportions
-        splitter.setSizes([300, 700])
+        splitter.setSizes([330, 670])
         layout.addWidget(splitter, 1)
 
     def _check_connection(self):
@@ -273,7 +279,7 @@ class SpotifyView(QWidget):
         self.is_connected = connected
         if connected:
             self.status_label.setText("Connected")
-            self.status_label.setStyleSheet("color: #1db954;")
+            self.status_label.setStyleSheet(f"color: {COLORS['success']};")
             self.connect_btn.setText("Reconnect")
             self.disconnect_btn.setEnabled(True)
             self.refresh_btn.setEnabled(True)

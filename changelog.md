@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.4.0] - 2026-12-25
+
+### Added
+- **Parallel downloads**: "Songs at once" on the Downloads page downloads 1 to 8 songs together (4 by default).
+- **Saved queue**: The download queue is kept on disk and restored when the app opens. Songs cut off by closing the app are downloaded again.
+- **Choose Video**: A failed song can be matched by hand on YouTube inside the app. Remove Song and "Go to next automatically" help with going through many failures.
+- **Queue filters**: Show songs by status, or filter by artist, track or source.
+- **Source folders**: "Save in source folders" puts each playlist in its own folder. A song that is in several playlists is downloaded once and copied to the others.
+- **Full metadata**: Downloads get album, album artist, track number, year, genre, ISRC, label and cover art where Spotify or the CSV provides them.
+- **Memory limit**: Settings has a limit for how much memory HARMONI and its downloads may use (2 GB by default). New songs wait while it is reached. Downloading and converting also run at a lower priority, so the computer stays responsive.
+- **Live progress**: Each running download shows how far it is.
+
+### Changed
+- **New look**: Darker colors taken from the app icon, line icons, album covers in the queue, a sound wave that fills as the queue downloads, and a simpler Home page that starts with the drop area.
+- **Large queues**: With about 7,400 songs, opening the app, adding playlists and Clear Done are several times faster, and memory use is about half.
+- **Window layout**: Buttons on the Downloads page and in the sidebar no longer cut off their text, and Settings fits the window width.
+
+### Fixed
+- **Wrong yt-dlp arguments or unreadable cookies** stop the queue with a message and keep the songs waiting, instead of failing every song.
+- **Saved settings** now apply to downloads that are already running.
+- **HTTP 403 errors** are retried with a fresh link, and searches YouTube hides are tried again with a longer query.
+- **yt-dlp installed with pip** is found without activating the virtual environment.
+
 ## [1.3.0] - 2026-11-05
 
 ### Added

@@ -2,131 +2,178 @@
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QTableWidget, QTableWidgetItem,
-    QHeaderView, QProgressBar, QMessageBox, QCheckBox,
-    QAbstractItemView, QFrame, QSpacerItem, QSizePolicy
+    QPushButton, QTableWidgetItem,
+    QHeaderView, QProgressBar, QMessageBox, QCheckBox, QSpinBox, QComboBox, QLineEdit,
+    QAbstractItemView, QFrame
 )
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QCoreApplication, Qt, Signal
 from PySide6.QtGui import QColor
 
 from gui.notices import notify
+from gui.resources.glyphs import glyph_icon
+from gui.styles import COLORS
+from gui.widgets import (
+    FILE_ROLE, CenteredWidgetDelegate, CoverLoader, HintTable, SongDelegate, StatusDelegate, WaveProgress, icon_button
+)
 from gui.workers.download_queue import DownloadQueue, DownloadStatus
-from gui.workers.download_worker import DownloadWorker
+from gui.workers.download_worker import MAX_PARALLEL_DOWNLOADS, DownloadWorker, parallel_downloads
 
 CANCEL_WAIT_MS = 6000
 
+STATUS_COLORS = {
+    DownloadStatus.COMPLETED: COLORS["success"],
+    DownloadStatus.FAILED: COLORS["error"],
+    DownloadStatus.DOWNLOADING: COLORS["accent_bright"],
+}
 
-class StatCard(QFrame):
-    """A small stat display card."""
+
+ROW_HEIGHT = 60
+
+
+class StatCard(QWidget):
+    """A count with its name below it."""
 
     def __init__(self, value: str, label: str, color: str = None, parent=None):
+        """Create the count.
+
+        @param value: First value to show.
+        @param label: Name of the count.
+        @param color: Optional color of the value.
+        @param parent: Optional Qt parent.
+        """
         super().__init__(parent)
-        self.setObjectName("card")
-        self.setFixedWidth(120)
-        self._color = color
-        self._setup_ui(value, label)
-
-    def _setup_ui(self, value: str, label: str):
+        self.setMinimumWidth(74)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(4)
-        layout.setAlignment(Qt.AlignCenter)
-
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         self.value_label = QLabel(value)
         self.value_label.setObjectName("statValue")
-        if self._color:
-            self.value_label.setStyleSheet(f"color: {self._color}; background: transparent;")
-        self.value_label.setAlignment(Qt.AlignCenter)
+        if color:
+            self.value_label.setStyleSheet(f"color: {color};")
         layout.addWidget(self.value_label)
-
         self.label = QLabel(label)
         self.label.setObjectName("statLabel")
-        self.label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.label)
 
     def set_value(self, value: str):
+        """Show a new value.
+
+        @param value: Text to show.
+        """
         self.value_label.setText(value)
+
+
+STATUS_FILTERS = {
+    "All songs": None,
+    "Failed only": DownloadStatus.FAILED,
+    "Waiting": DownloadStatus.PENDING,
+    "Downloading": DownloadStatus.DOWNLOADING,
+    "Completed": DownloadStatus.COMPLETED,
+    "Cancelled": DownloadStatus.CANCELLED,
+}
 
 
 class DownloadsView(QWidget):
     """View showing download queue and controls."""
 
     running_changed = Signal(bool)
+    choose_video_requested = Signal(str)  # item_id
 
     def __init__(self, config: dict, queue: DownloadQueue, parent=None):
         super().__init__(parent)
         self.config = config
         self.queue = queue
         self.worker = None
+        self._held = False
+        self._first_cells = {}  # item id -> the row's first cell, which knows its current row
         self._setup_ui()
         self._connect_signals()
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(32, 24, 32, 24)
-        layout.setSpacing(24)
+        layout.setContentsMargins(32, 24, 32, 20)
+        layout.setSpacing(16)
 
-        # Header
         header = QHBoxLayout()
-        header.setSpacing(16)
-
-        title_section = QVBoxLayout()
-        title_section.setSpacing(4)
-
-        title = QLabel("Download Queue")
+        title = QLabel("Downloads")
         title.setObjectName("title")
-        title_section.addWidget(title)
-
-        subtitle = QLabel("Manage and monitor your music downloads")
-        subtitle.setObjectName("subtitle")
-        title_section.addWidget(subtitle)
-
-        header.addLayout(title_section)
+        header.addWidget(title)
         header.addStretch()
-
-        # Stats cards
-        stats_layout = QHBoxLayout()
-        stats_layout.setSpacing(12)
-
-        self.pending_card = StatCard("0", "PENDING", "#3c92de")
-        stats_layout.addWidget(self.pending_card)
-
-        self.completed_card = StatCard("0", "COMPLETED", "#4caf50")
-        stats_layout.addWidget(self.completed_card)
-
-        self.failed_card = StatCard("0", "FAILED", "#ef5350")
-        stats_layout.addWidget(self.failed_card)
-
-        header.addLayout(stats_layout)
-
+        self.waiting_label = QLabel()
+        self.waiting_label.setObjectName("accent")
+        self.waiting_label.hide()
+        header.addWidget(self.waiting_label, 0, Qt.AlignBottom)
         layout.addLayout(header)
 
-        # Control bar
-        controls = QFrame()
-        controls.setObjectName("card")
-        controls_card_layout = QVBoxLayout(controls)
-        controls_card_layout.setContentsMargins(16, 12, 16, 12)
-        controls_card_layout.setSpacing(12)
-        controls_layout = QHBoxLayout()
-        controls_layout.setSpacing(12)
+        # Progress of the whole queue
+        progress_frame = QFrame()
+        progress_frame.setObjectName("card")
+        progress_layout = QHBoxLayout(progress_frame)
+        progress_layout.setContentsMargins(24, 16, 16, 16)
+        progress_layout.setSpacing(20)
+        self.progress_text = QLabel("0%")
+        self.progress_text.setObjectName("title")
+        self.progress_text.setMinimumWidth(76)
+        progress_layout.addWidget(self.progress_text)
+        self.overall_progress = WaveProgress()
+        self.overall_progress.setRange(0, 100)
+        self.overall_progress.setValue(0)
+        self.overall_progress.setToolTip("How much of the queue is finished")
+        progress_layout.addWidget(self.overall_progress, 1)
+        progress_layout.addSpacing(8)
+        self.pending_card = StatCard("0", "Waiting", COLORS["text"])
+        self.completed_card = StatCard("0", "Completed", COLORS["success"])
+        self.failed_card = StatCard("0", "Failed", COLORS["error"])
+        for card in (self.pending_card, self.completed_card, self.failed_card):
+            progress_layout.addWidget(card)
+        layout.addWidget(progress_frame)
 
-        # Primary actions
-        self.start_btn = QPushButton("Start Downloads")
+        # Actions
+        controls_layout = QHBoxLayout()
+        controls_layout.setSpacing(8)
+        self.start_btn = icon_button("Start Downloads", "play")
         self.start_btn.clicked.connect(self._start_downloads)
         controls_layout.addWidget(self.start_btn)
-        controls_card_layout.addLayout(controls_layout)
 
-        self.pause_btn = QPushButton("Pause")
-        self.pause_btn.setObjectName("secondary")
+        self.pause_btn = icon_button("Pause", "pause", "secondary")
         self.pause_btn.clicked.connect(self._toggle_pause)
         self.pause_btn.setEnabled(False)
         controls_layout.addWidget(self.pause_btn)
 
-        self.cancel_btn = QPushButton("Cancel")
-        self.cancel_btn.setObjectName("danger")
+        self.cancel_btn = icon_button("Cancel", "close", "danger")
         self.cancel_btn.clicked.connect(self._cancel_downloads)
         self.cancel_btn.setEnabled(False)
         controls_layout.addWidget(self.cancel_btn)
+        controls_layout.addStretch()
+
+        self.retry_btn = icon_button("Retry Failed", "retry", "secondary")
+        self.retry_btn.clicked.connect(self._retry_failed)
+        controls_layout.addWidget(self.retry_btn)
+
+        self.clear_done_btn = icon_button("Clear Done", "check", "secondary")
+        self.clear_done_btn.clicked.connect(self._clear_completed)
+        controls_layout.addWidget(self.clear_done_btn)
+
+        self.clear_all_btn = icon_button("Clear All", "trash", "danger")
+        self.clear_all_btn.clicked.connect(self._clear_all)
+        controls_layout.addWidget(self.clear_all_btn)
+        layout.addLayout(controls_layout)
+
+        # Filters and download options
+        options = QHBoxLayout()
+        options.setSpacing(10)
+        self.text_filter = QLineEdit()
+        self.text_filter.setPlaceholderText("Search artist, song or source")
+        self.text_filter.addAction(glyph_icon("search", COLORS["text_muted"]), QLineEdit.LeadingPosition)
+        self.text_filter.setClearButtonEnabled(True)
+        self.text_filter.textChanged.connect(self._apply_filters)
+        options.addWidget(self.text_filter, 1)
+        self.status_filter = QComboBox()
+        for label, status in STATUS_FILTERS.items():
+            self.status_filter.addItem(label, status)
+        self.status_filter.currentIndexChanged.connect(self._apply_filters)
+        options.addWidget(self.status_filter)
+        options.addSpacing(10)
 
         self.save_by_source_check = QCheckBox("Save in source folders")
         self.save_by_source_check.setChecked(bool(self.config.get("save_by_source_folder", False)))
@@ -135,76 +182,57 @@ class DownloadsView(QWidget):
             "(for example music/Rap and music/Pop). Tracks with no source stay in the music folder."
         )
         self.save_by_source_check.toggled.connect(self._on_save_by_source_toggled)
-        controls_card_layout.addWidget(self.save_by_source_check, 0, Qt.AlignLeft)
+        options.addWidget(self.save_by_source_check)
+        options.addSpacing(10)
 
-        self.waiting_label = QLabel()
-        self.waiting_label.setObjectName("accent")
-        self.waiting_label.hide()
-        controls_layout.addWidget(self.waiting_label)
+        options.addWidget(QLabel("Songs at once"))
+        self.parallel_spin = QSpinBox()
+        self.parallel_spin.setRange(1, MAX_PARALLEL_DOWNLOADS)
+        self.parallel_spin.setValue(parallel_downloads(self.config))
+        self.parallel_spin.setToolTip(
+            "How many songs download at the same time. If YouTube starts rate limiting you, lower this."
+        )
+        self.parallel_spin.valueChanged.connect(self._on_parallel_changed)
+        self.parallel_spin.setFixedWidth(70)
+        options.addWidget(self.parallel_spin)
+        layout.addLayout(options)
 
-        controls_layout.addSpacerItem(QSpacerItem(40, 0, QSizePolicy.Expanding, QSizePolicy.Minimum))
-
-        # Secondary actions
-        self.retry_btn = QPushButton("Retry Failed")
-        self.retry_btn.setObjectName("secondary")
-        self.retry_btn.clicked.connect(self._retry_failed)
-        controls_layout.addWidget(self.retry_btn)
-
-        self.clear_done_btn = QPushButton("Clear Done")
-        self.clear_done_btn.setObjectName("secondary")
-        self.clear_done_btn.clicked.connect(self._clear_completed)
-        controls_layout.addWidget(self.clear_done_btn)
-
-        self.clear_all_btn = QPushButton("Clear All")
-        self.clear_all_btn.setObjectName("danger")
-        self.clear_all_btn.clicked.connect(self._clear_all)
-        controls_layout.addWidget(self.clear_all_btn)
-
-        layout.addWidget(controls)
-
-        # Queue table
-        self.table = QTableWidget()
-        self.table.setColumnCount(5)
-        self.table.setHorizontalHeaderLabels(["ARTIST", "TRACK", "SOURCE", "STATUS", "DETAILS"])
-
+        # Queue. The artist column is hidden because the song column draws it under the title.
+        self.table = HintTable("music", "Your queue is empty. Add a playlist from Home, Spotify or YouTube.")
+        self.table.setColumnCount(6)
+        self.table.setHorizontalHeaderLabels(["Artist", "Song", "Source", "Status", "Details", ""])
+        self.table.setColumnHidden(0, True)
         header_view = self.table.horizontalHeader()
-        header_view.setSectionResizeMode(0, QHeaderView.Stretch)
+        header_view.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header_view.setHighlightSections(False)
+        # Fixed widths, since fitting them to their contents re-measures the rows on every update
         header_view.setSectionResizeMode(1, QHeaderView.Stretch)
-        header_view.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header_view.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        header_view.setSectionResizeMode(4, QHeaderView.Stretch)
+        header_view.setSectionResizeMode(2, QHeaderView.Interactive)
+        self.table.setColumnWidth(2, 140)
+        header_view.setSectionResizeMode(3, QHeaderView.Fixed)
+        self.table.setColumnWidth(3, 120)
+        header_view.setSectionResizeMode(4, QHeaderView.Interactive)
+        self.table.setColumnWidth(4, 200)
+        header_view.setSectionResizeMode(5, QHeaderView.Fixed)
+        self.table.setColumnWidth(5, 132)
+
+        self.covers = CoverLoader(self)
+        self.covers.changed.connect(self.table.viewport().update)
+        self.table.setItemDelegateForColumn(1, SongDelegate(self.covers, self.table))
+        self.table.setItemDelegateForColumn(3, StatusDelegate(self.table))
+        self.table.setItemDelegateForColumn(4, CenteredWidgetDelegate(6, self.table))
+        self.table.setItemDelegateForColumn(5, CenteredWidgetDelegate(32, self.table))
 
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.table.verticalScrollBar().setSingleStep(20)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setSectionResizeMode(QHeaderView.Fixed)
+        self.table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
         self.table.setShowGrid(False)
-
+        self.table.setFocusPolicy(Qt.NoFocus)
         layout.addWidget(self.table, 1)
-
-        # Progress section
-        progress_frame = QFrame()
-        progress_frame.setObjectName("cardAccent")
-        progress_layout = QHBoxLayout(progress_frame)
-        progress_layout.setContentsMargins(20, 16, 20, 16)
-        progress_layout.setSpacing(16)
-
-        progress_label = QLabel("Overall Progress")
-        progress_label.setStyleSheet("font-weight: 600; background: transparent;")
-        progress_layout.addWidget(progress_label)
-
-        self.overall_progress = QProgressBar()
-        self.overall_progress.setMinimum(0)
-        self.overall_progress.setMaximum(100)
-        self.overall_progress.setValue(0)
-        self.overall_progress.setTextVisible(False)
-        self.overall_progress.setFixedHeight(8)
-        progress_layout.addWidget(self.overall_progress, 1)
-
-        self.progress_text = QLabel("0%")
-        self.progress_text.setStyleSheet("font-weight: 600; color: #3c92de; background: transparent;")
-        progress_layout.addWidget(self.progress_text)
-
-        layout.addWidget(progress_frame)
 
     def _connect_signals(self):
         self.queue.item_added.connect(self._on_item_added)
@@ -212,44 +240,88 @@ class DownloadsView(QWidget):
         self.queue.item_updated.connect(self._on_item_updated)
         self.queue.item_removed.connect(self._on_item_removed)
         self.queue.queue_updated.connect(self._update_stats)
+        QCoreApplication.instance().aboutToQuit.connect(self._stop_for_quit)
 
     def _on_item_added(self, item):
-        self._add_row(item)
+        self._on_items_added([item])
 
     def _on_items_added(self, items: list):
         """Add table rows for a batch of queue items with repaints held until the end.
 
         @param items: QueueItems added in one add_tracks call.
         """
+        first = self.table.rowCount()
         self.table.setUpdatesEnabled(False)
         try:
-            for item in items:
-                self._add_row(item)
+            self.table.setRowCount(first + len(items))
+            # Every cell would announce each of its changes, and the whole table is painted afterwards anyway
+            self.table.model().blockSignals(True)
+            for row, item in enumerate(items, first):
+                self._fill_row(row, item)
         finally:
+            self.table.model().blockSignals(False)
             self.table.setUpdatesEnabled(True)
+        self._update_overall_progress()
 
-    def _add_row(self, item):
-        """Append one table row for a queue item.
+    def _fill_row(self, row: int, item):
+        """Show a queue item in an empty table row.
 
+        @param row: Table row to fill.
         @param item: QueueItem to show.
         """
-        row = self.table.rowCount()
-        self.table.insertRow(row)
-
         artist_item = QTableWidgetItem(item.artist)
         artist_item.setData(Qt.UserRole, item.id)
         self.table.setItem(row, 0, artist_item)
+        self._first_cells[item.id] = artist_item
 
         self.table.setItem(row, 1, QTableWidgetItem(item.track))
         self.table.setItem(row, 2, QTableWidgetItem(item.playlist or "—"))
 
-        status_item = QTableWidgetItem(item.status.value.title())
-        self.table.setItem(row, 3, status_item)
-
+        self.table.setItem(row, 3, QTableWidgetItem())
+        self._set_status_cell(row, item)
         self._set_details_cell(row, item)
+        if not self._matches_filters(item):
+            self.table.setRowHidden(row, True)
+
+    def _matches_filters(self, item) -> bool:
+        """Return whether the chosen filters show an item.
+
+        @param item: QueueItem to check.
+        """
+        status = self.status_filter.currentData()
+        if status is not None and item.status != status:
+            return False
+        text = self.text_filter.text().strip().casefold()
+        return not text or any(text in (v or "").casefold() for v in (item.artist, item.track, item.playlist))
+
+    def _apply_filters(self, *_):
+        """Show only the rows that match the chosen filters. Downloads are not affected."""
+        items = {item.id: item for item in self.queue.items}
+        self.table.setUpdatesEnabled(False)
+        try:
+            for row in range(self.table.rowCount()):
+                item = items.get(self.table.item(row, 0).data(Qt.UserRole))
+                hidden = item is None or not self._matches_filters(item)
+                if hidden != self.table.isRowHidden(row):
+                    self.table.setRowHidden(row, hidden)
+        finally:
+            self.table.setUpdatesEnabled(True)
+
+    def _set_status_cell(self, row: int, item):
+        """Show the item's status in its color.
+
+        @param row: Table row of the item.
+        @param item: QueueItem shown in that row.
+        """
+        status_item = self.table.item(row, 3)
+        status_item.setText(item.status.value.title())
+        status_item.setToolTip((item.error_message or "") if item.status == DownloadStatus.FAILED else "")
+        status_item.setForeground(QColor(STATUS_COLORS.get(item.status, COLORS["text_secondary"])))
+        if item.status == DownloadStatus.COMPLETED and item.file_path:
+            self.table.item(row, 1).setData(FILE_ROLE, item.file_path)
 
     def _set_details_cell(self, row: int, item):
-        """Show the failure reason for a failed item, or a progress bar otherwise.
+        """Show the failure reason and a Choose Video button for a failed item, or progress for a downloading one.
 
         @param row: Table row of the item.
         @param item: QueueItem shown in that row.
@@ -259,12 +331,25 @@ class DownloadsView(QWidget):
             reason = item.error_message or "Download failed with no error message."
             reason_item = QTableWidgetItem(reason)
             reason_item.setToolTip(reason)
-            reason_item.setForeground(QColor("#ef5350"))
+            reason_item.setForeground(QColor(COLORS["text_secondary"]))
             self.table.setItem(row, 4, reason_item)
+            choose_btn = QPushButton("Choose Video")
+            choose_btn.setObjectName("tableBtn")
+            choose_btn.setToolTip("Search YouTube and pick the video to download for this song.")
+            choose_btn.clicked.connect(lambda: self.choose_video_requested.emit(item.id))
+            self.table.setCellWidget(row, 5, choose_btn)
             return
+        if self.table.cellWidget(row, 5) is not None:
+            self.table.removeCellWidget(row, 5)
         progress = self.table.cellWidget(row, 4)
-        if progress is None:
+        if self.table.item(row, 4) is not None:
             self.table.setItem(row, 4, None)
+        # A bar in every row makes a queue of thousands slow, and only running downloads have progress to show
+        if item.status != DownloadStatus.DOWNLOADING:
+            if progress is not None:
+                self.table.removeCellWidget(row, 4)
+            return
+        if progress is None:
             progress = QProgressBar()
             progress.setMinimum(0)
             progress.setMaximum(100)
@@ -274,39 +359,62 @@ class DownloadsView(QWidget):
         progress.setValue(item.progress)
 
     def _on_item_updated(self, item):
-        for row in range(self.table.rowCount()):
-            if self.table.item(row, 0).data(Qt.UserRole) == item.id:
-                status_item = self.table.item(row, 3)
-                status_item.setText(item.status.value.title())
-                if item.status == DownloadStatus.FAILED:
-                    status_item.setToolTip(item.error_message or "")
-                else:
-                    status_item.setToolTip("")
-
-                if item.status == DownloadStatus.COMPLETED:
-                    status_item.setForeground(QColor("#4caf50"))
-                elif item.status == DownloadStatus.FAILED:
-                    status_item.setForeground(QColor("#ef5350"))
-                elif item.status == DownloadStatus.DOWNLOADING:
-                    status_item.setForeground(QColor("#3c92de"))
-                else:
-                    status_item.setForeground(QColor("#9a9ab0"))
-
-                self._set_details_cell(row, item)
-                break
+        row = self._row_of(item.id)
+        if row >= 0:
+            self._set_status_cell(row, item)
+            self._set_details_cell(row, item)
+            hidden = not self._matches_filters(item)
+            if hidden != self.table.isRowHidden(row):
+                self.table.setRowHidden(row, hidden)
 
         self._update_overall_progress()
 
+    def _on_track_progress(self, item_id: str, progress: int):
+        """Move a downloading song's progress bar.
+
+        @param item_id: Queue item being downloaded.
+        @param progress: Percentage done.
+        """
+        item = self.queue.get_item(item_id)
+        row = self._row_of(item_id)
+        if row >= 0 and item and item.status == DownloadStatus.DOWNLOADING:
+            item.progress = progress
+            self._set_details_cell(row, item)
+
+    def _row_of(self, item_id: str) -> int:
+        """Return the table row showing an item, or -1.
+
+        @param item_id: Queue item to look for.
+        """
+        cell = self._first_cells.get(item_id)
+        return self.table.row(cell) if cell is not None else -1
+
+    def _rebuild_table(self):
+        """Fill the table again from the queue, which is much faster than removing many rows one by one."""
+        self.table.setRowCount(0)
+        self._first_cells.clear()
+        self._on_items_added(self.queue.items)
+
     def _on_item_removed(self, item_id: str):
-        for row in range(self.table.rowCount()):
-            if self.table.item(row, 0).data(Qt.UserRole) == item_id:
-                self.table.removeRow(row)
-                break
+        row = self._row_of(item_id)
+        if row >= 0:
+            self.table.removeRow(row)
+        self._first_cells.pop(item_id, None)
+        self._update_overall_progress()
 
     def _update_stats(self, pending: int):
-        self.pending_card.set_value(str(pending))
-        self.completed_card.set_value(str(self.queue.completed_count))
-        self.failed_card.set_value(str(self.queue.failed_count))
+        self.pending_card.set_value(f"{pending:,}")
+        self.completed_card.set_value(f"{self.queue.completed_count:,}")
+        self.failed_card.set_value(f"{self.queue.failed_count:,}")
+        self._update_waiting_hint()
+
+    def _on_held_changed(self, reason: str):
+        """Say why fewer songs download at once than the user asked for.
+
+        @param reason: What new downloads wait for, or an empty text when they don't.
+        """
+        self.waiting_label.setText(f"{reason}, so new songs wait." if reason else "")
+        self._held = bool(reason)
         self._update_waiting_hint()
 
     def _update_waiting_hint(self):
@@ -314,10 +422,10 @@ class DownloadsView(QWidget):
         pending = self.queue.pending_count
         if pending and self.worker is None:
             noun = "track is" if pending == 1 else "tracks are"
-            self.waiting_label.setText(f"{pending} {noun} waiting. Press Start Downloads to begin.")
+            self.waiting_label.setText(f"{pending:,} {noun} waiting. Press Start Downloads to begin.")
             self.waiting_label.show()
         else:
-            self.waiting_label.hide()
+            self.waiting_label.setVisible(self._held and self.worker is not None)
 
     def _update_overall_progress(self):
         total = self.table.rowCount()
@@ -347,8 +455,19 @@ class DownloadsView(QWidget):
         self._update_waiting_hint()
         self.running_changed.emit(False)
 
+    def use_config(self, config: dict):
+        """Switch to newly saved settings, also for downloads that are already running.
+
+        @param config: The saved app config.
+        """
+        self.config = config
+        if self.worker is not None:
+            self.worker.config = config
+
     def _on_queue_completed(self, success: int, failed: int):
-        if failed > 0:
+        if self.worker is not None and self.worker.stop_reason:
+            notify(f"Downloads stopped. {self.worker.stop_reason}", "warning")
+        elif failed > 0:
             notify(
                 f"Downloaded {success} tracks. {failed} failed, see Details for why.",
                 "warning", "Retry Failed", self._retry_failed,
@@ -357,13 +476,16 @@ class DownloadsView(QWidget):
             notify(f"Downloaded {success} tracks.", "success")
 
     def showEvent(self, event):
-        """Match the checkbox to the config, which Settings can reset while this page is hidden.
+        """Match the download options to the config, which Settings can reset while this page is hidden.
 
         @param event: The Qt show event.
         """
         self.save_by_source_check.blockSignals(True)
         self.save_by_source_check.setChecked(bool(self.config.get("save_by_source_folder", False)))
         self.save_by_source_check.blockSignals(False)
+        self.parallel_spin.blockSignals(True)
+        self.parallel_spin.setValue(parallel_downloads(self.config))
+        self.parallel_spin.blockSignals(False)
         super().showEvent(event)
 
     def _on_save_by_source_toggled(self, checked: bool):
@@ -371,7 +493,22 @@ class DownloadsView(QWidget):
 
         @param checked: Checkbox state.
         """
-        self.config["save_by_source_folder"] = bool(checked)
+        self._save_option("save_by_source_folder", bool(checked))
+
+    def _on_parallel_changed(self, count: int):
+        """Remember how many songs to download at once. A running download picks it up straight away.
+
+        @param count: Number of songs.
+        """
+        self._save_option("parallel_downloads", count)
+
+    def _save_option(self, key: str, value):
+        """Set a config value and write the config to disk.
+
+        @param key: Config key.
+        @param value: New value.
+        """
+        self.config[key] = value
         try:
             from config import save_config
             save_config(self.config)
@@ -388,8 +525,11 @@ class DownloadsView(QWidget):
 
         worker = DownloadWorker(self.queue, self.config, parent=self)
         worker.all_completed.connect(self._on_queue_completed)
+        worker.track_progress.connect(self._on_track_progress)
+        worker.held_changed.connect(self._on_held_changed)
         worker.finished.connect(lambda: self._on_worker_finished(worker))
         self.worker = worker
+        self._held = False
         worker.start()
         self._update_waiting_hint()
         self.running_changed.emit(True)
@@ -397,6 +537,36 @@ class DownloadsView(QWidget):
         self.start_btn.setEnabled(False)
         self.pause_btn.setEnabled(True)
         self.cancel_btn.setEnabled(True)
+
+    def use_video(self, item_id: str, video_id: str):
+        """Download a failed song from the video the user picked.
+
+        Starts right away, unless other songs are waiting for the user to press Start Downloads.
+
+        @param item_id: Failed queue item.
+        @param video_id: YouTube video id.
+        """
+        item = self.queue.use_video(item_id, video_id)
+        if item is None:
+            return
+        if self.worker is None and self.queue.pending_count == 1:
+            self._start_downloads()
+        notify(f"Using your video for {item.artist} - {item.track}.", "success")
+
+    def _stop_for_quit(self):
+        """Stop running downloads when the app closes, so they don't keep it alive in the background.
+
+        Songs cut off this way go back to pending, ready for the next start.
+        """
+        if self.worker is None:
+            return
+        interrupted = [i for i in self.queue.items if i.status == DownloadStatus.DOWNLOADING]
+        self.worker.cancel()
+        self.worker.wait(CANCEL_WAIT_MS)
+        for item in interrupted:
+            if item.status == DownloadStatus.CANCELLED:
+                item.status = DownloadStatus.PENDING
+                item.error_message = None
 
     def _toggle_pause(self):
         if not self.worker:
@@ -428,10 +598,7 @@ class DownloadsView(QWidget):
 
     def _clear_completed(self):
         self.queue.clear_completed()
-        for row in range(self.table.rowCount() - 1, -1, -1):
-            item_id = self.table.item(row, 0).data(Qt.UserRole)
-            if not self.queue.get_item(item_id):
-                self.table.removeRow(row)
+        self._rebuild_table()
         self._update_stats(self.queue.pending_count)
         self._update_overall_progress()
 
@@ -453,7 +620,7 @@ class DownloadsView(QWidget):
                 self.worker.wait(CANCEL_WAIT_MS)
 
             self.queue.clear_all()
-            self.table.setRowCount(0)
+            self._rebuild_table()
             self._update_stats(0)
             self._update_overall_progress()
             if self.worker is None:

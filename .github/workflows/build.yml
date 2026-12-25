@@ -80,13 +80,13 @@ jobs:
         shell: pwsh
         run: |
           $qtUnused = @(
-            'QtWebEngineCore','QtWebEngineWidgets','QtWebEngineQuick',
+            'QtWebEngineQuick',
             'QtQml','QtQuick','QtQuickWidgets','QtQuick3D','QtQuick3DRuntimeRender',
             'QtMultimedia','QtMultimediaWidgets','QtPdf','QtPdfWidgets',
             'QtDesigner','QtCharts','QtDataVisualization','QtSensors',
             'QtPositioning','QtLocation','QtBluetooth','QtNfc',
             'QtSerialPort','QtSerialBus','QtScxml','QtStateMachine',
-            'QtTest','QtHelp','QtWebSockets','QtWebChannel',
+            'QtTest','QtHelp','QtWebSockets',
             'QtNetworkAuth','QtRemoteObjects','QtTextToSpeech',
             'Qt3DCore','Qt3DRender','Qt3DInput','Qt3DLogic','Qt3DAnimation','Qt3DExtras',
             'QtSql','QtSvg','QtSvgWidgets'
@@ -99,6 +99,7 @@ jobs:
             --onefile `
             --icon "gui\resources\icons\app\app_icon.ico" `
             --add-data "gui/resources/icons;gui/resources/icons" `
+            --add-data "gui/resources/video_picker.js;gui/resources" `
             --add-binary "bin/ffmpeg.exe;bin" `
             --add-binary "bin/ffprobe.exe;bin" `
             --add-binary "bin/yt-dlp.exe;bin" `
@@ -173,7 +174,7 @@ jobs:
           # Do not add --strip here: bin/yt-dlp is itself a PyInstaller onefile binary
           # whose Python archive is appended to the executable, and strip discards that
           # archive, leaving a bootloader stub that exits 255 on every run.
-          QT_UNUSED="QtWebEngineCore QtWebEngineWidgets QtWebEngineQuick QtQml QtQuick QtQuickWidgets QtQuick3D QtQuick3DRuntimeRender QtMultimedia QtMultimediaWidgets QtPdf QtPdfWidgets QtDesigner QtCharts QtDataVisualization QtSensors QtPositioning QtLocation QtBluetooth QtNfc QtSerialPort QtSerialBus QtScxml QtStateMachine QtTest QtHelp QtWebSockets QtWebChannel QtNetworkAuth QtRemoteObjects QtTextToSpeech Qt3DCore Qt3DRender Qt3DInput Qt3DLogic Qt3DAnimation Qt3DExtras QtSql QtSvg QtSvgWidgets"
+          QT_UNUSED="QtWebEngineQuick QtQml QtQuick QtQuickWidgets QtQuick3D QtQuick3DRuntimeRender QtMultimedia QtMultimediaWidgets QtPdf QtPdfWidgets QtDesigner QtCharts QtDataVisualization QtSensors QtPositioning QtLocation QtBluetooth QtNfc QtSerialPort QtSerialBus QtScxml QtStateMachine QtTest QtHelp QtWebSockets QtNetworkAuth QtRemoteObjects QtTextToSpeech Qt3DCore Qt3DRender Qt3DInput Qt3DLogic Qt3DAnimation Qt3DExtras QtSql QtSvg QtSvgWidgets"
           QT_EXCLUDE_ARGS=()
           for m in $QT_UNUSED; do QT_EXCLUDE_ARGS+=(--exclude-module "PySide6.$m"); done
 
@@ -183,6 +184,7 @@ jobs:
             --onedir \
             --icon Harmoni.icns \
             --add-data "gui/resources/icons:gui/resources/icons" \
+            --add-data "gui/resources/video_picker.js:gui/resources" \
             --add-binary "bin/ffmpeg:bin" \
             --add-binary "bin/ffprobe:bin" \
             --add-binary "bin/yt-dlp:bin" \
@@ -259,7 +261,7 @@ jobs:
           # Do not add --strip here: bin/yt-dlp is itself a PyInstaller onefile binary
           # whose Python archive is appended to the executable, and strip discards that
           # archive, leaving a bootloader stub that exits 255 on every run.
-          QT_UNUSED="QtWebEngineCore QtWebEngineWidgets QtWebEngineQuick QtQml QtQuick QtQuickWidgets QtQuick3D QtQuick3DRuntimeRender QtMultimedia QtMultimediaWidgets QtPdf QtPdfWidgets QtDesigner QtCharts QtDataVisualization QtSensors QtPositioning QtLocation QtBluetooth QtNfc QtSerialPort QtSerialBus QtScxml QtStateMachine QtTest QtHelp QtWebSockets QtWebChannel QtNetworkAuth QtRemoteObjects QtTextToSpeech Qt3DCore Qt3DRender Qt3DInput Qt3DLogic Qt3DAnimation Qt3DExtras QtSql QtSvg QtSvgWidgets"
+          QT_UNUSED="QtWebEngineQuick QtQml QtQuick QtQuickWidgets QtQuick3D QtQuick3DRuntimeRender QtMultimedia QtMultimediaWidgets QtPdf QtPdfWidgets QtDesigner QtCharts QtDataVisualization QtSensors QtPositioning QtLocation QtBluetooth QtNfc QtSerialPort QtSerialBus QtScxml QtStateMachine QtTest QtHelp QtWebSockets QtNetworkAuth QtRemoteObjects QtTextToSpeech Qt3DCore Qt3DRender Qt3DInput Qt3DLogic Qt3DAnimation Qt3DExtras QtSql QtSvg QtSvgWidgets"
           QT_EXCLUDE_ARGS=()
           for m in $QT_UNUSED; do QT_EXCLUDE_ARGS+=(--exclude-module "PySide6.$m"); done
 
@@ -268,6 +270,7 @@ jobs:
             --windowed \
             --onefile \
             --add-data "gui/resources/icons:gui/resources/icons" \
+            --add-data "gui/resources/video_picker.js:gui/resources" \
             --add-binary "bin/ffmpeg:bin" \
             --add-binary "bin/ffprobe:bin" \
             --add-binary "bin/yt-dlp:bin" \
@@ -312,7 +315,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "Harmoni ${{ github.ref_name }}"
+          name: "HARMONI Enhanced ${{ github.ref_name }}"
           draft: false
           prerelease: false
           generate_release_notes: true

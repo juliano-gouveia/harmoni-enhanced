@@ -28,7 +28,7 @@ def write_json_atomic(path: str, data: Any, *, indent: int = 2, mode: Optional[i
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             if mode is not None and hasattr(os, "fchmod"):
                 os.fchmod(f.fileno(), mode)
-            json.dump(data, f, indent=indent)
+            f.write(json.dumps(data, indent=indent))
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp_path, path)

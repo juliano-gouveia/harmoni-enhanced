@@ -55,6 +55,6 @@ Future features and improvements planned for HARMONI.
 
 ## Links
 
-- [GitHub Repository](https://github.com/Ssenseii/harmoni)
-- [Releases](https://github.com/Ssenseii/harmoni/releases)
-- [Issues](https://github.com/Ssenseii/harmoni/issues)
+- [GitHub Repository](https://github.com/juliano-gouveia/harmoni-enhanced)
+- [Releases](https://github.com/juliano-gouveia/harmoni-enhanced/releases)
+- [Issues](https://github.com/juliano-gouveia/harmoni-enhanced/issues)

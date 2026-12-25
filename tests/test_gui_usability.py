@@ -140,11 +140,11 @@ class TestDownloadsDetails(unittest.TestCase):
         self.assertIsNone(self.view.table.cellWidget(0, 4))
         self.assertEqual(self.view.table.item(0, 4).text(), "No search result matched the track length.")
 
-    def test_retry_brings_progress_bar_back(self):
+    def test_retry_clears_the_failure_reason(self):
         item = self.queue.add_track("Artist", "Song")
         self.queue.update_item_status(item.id, DownloadStatus.FAILED, error_message="boom")
         self.view._retry_failed()
-        self.assertIsNotNone(self.view.table.cellWidget(0, 4))
+        self.assertIsNone(self.view.table.cellWidget(0, 5))
         self.assertIsNone(self.view.table.item(0, 4))
 
     def test_waiting_hint_until_started(self):

@@ -41,4 +41,5 @@ AUDIO_BITRATE_OPTIONS = {
 
 FAILED_FILE = os.path.join(APP_DIR, "data", "failed_downloads.json")
 PROGRESS_FILE = os.path.join(APP_DIR, "data", "download_progress.json")
+QUEUE_FILE = os.path.join(APP_DIR, "data", "download_queue.json")
 LOG_FILE = os.path.join(APP_DIR, "app.log")

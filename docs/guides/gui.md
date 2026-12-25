@@ -44,13 +44,13 @@ HARMONI will automatically parse the CSV and queue all tracks for download.
 
 Download music directly from YouTube by URL or search query.
 
-### Single Track Download
+### Add one song
 
 1. Enter a YouTube URL or search query (e.g., "Artist - Song Name")
 2. Click **Add to Queue**
 3. The track will be added to the download queue
 
-### Batch Download
+### Add several songs
 
 1. Enter multiple search queries, one per line
 2. Format: `Artist - Track Name`
@@ -68,6 +68,8 @@ Download music directly from YouTube by URL or search query.
 ![Downloads Tab](../images/gui_downloads.png)
 
 Monitor and manage your download queue.
+
+The queue is saved while you work. If you close HARMONI, it comes back the next time you open it, and **Start Downloads** carries on where it stopped.
 
 ### Queue Statistics
 
@@ -96,6 +98,21 @@ Each track shows:
 - **Status** - Pending, Downloading, Completed, or Failed
 - **Progress** - Download progress bar
 
+### Filters
+
+**Show** limits the list to one status, such as **Failed only**. The box next to it narrows the list by artist, track or source. Filters only change what you see. Every waiting track still downloads.
+
+### Choosing a Video Yourself
+
+A failed track has a **Choose Video** button. It opens a YouTube search for the track inside HARMONI:
+
+1. Look through the results, or change the search. Clicking a result plays it, so you can check it first.
+2. Click **Use this video** on the one you want.
+
+Tick **Go to next automatically** to work through every failed track without going back to the list. **Remove Song** takes the track out of the queue instead.
+
+HARMONI downloads that video, whatever its length, and gives the file the track's usual tags and cover.
+
 ---
 
 ## Settings Tab
@@ -111,7 +128,7 @@ Shows whether FFmpeg is installed and its location. FFmpeg is required for audio
 - **Installed** - Shows the FFmpeg path
 - **Not Found** - Click "Install FFmpeg" to download automatically
 
-### Output Settings
+### Music folder
 
 | Setting | Description |
 |---------|-------------|
@@ -133,10 +150,11 @@ For direct Spotify API access (optional):
 3. Add `http://127.0.0.1:8888/callback` to Redirect URIs
 4. Copy the Client ID
 
-### Download Settings
+### Downloads
 
 | Setting | Description |
 |---------|-------------|
+| **Memory limit** | Most memory HARMONI and its downloads may use. New songs wait while it is reached, but one song can always download |
 | **Sleep Between (sec)** | Delay between downloads to avoid rate limiting |
 | **Retry Attempts** | Number of times to retry failed downloads |
 

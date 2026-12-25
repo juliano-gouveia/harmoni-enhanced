@@ -1,6 +1,7 @@
 import os
 import json
-import time 
+import threading
+import time
 import urllib.parse 
 import urllib.request 
 import socket
@@ -51,8 +52,13 @@ METADATA_TEMPLATES: Dict[str, Dict[str, Any]] = {
             "genre": True,
             "bpm": True,
             "comment": True,
+            "album_artist": True,
+            "track_number": True,
+            "isrc": True,
+            "publisher": True,
         },
         "embed_cover_art": True,
+        "spotify_lookup": True,
     },
     # DJ-oriented: emphasize BPM/genre/comment (e.g., key, energy) while still keeping core tags.
     "dj-mix": {
@@ -105,7 +111,9 @@ def normalize_track_metadata(track: Dict[str, Any]) -> Dict[str, Any]:
       artist, title, album, date, genre, bpm, comment, uri, extra
     """
     # Handle both JSON format (artist, track) and CSV format (Artist Name(s), Track Name)
+    # "artists" keeps every credited artist when "artist" holds only the primary one used for searching.
     artist_raw = _as_str(
+        track.get("artists") or
         track.get("artist") or 
         track.get("Artist Name(s)") or 
         track.get("Artist")
@@ -167,6 +175,11 @@ def normalize_track_metadata(track: Dict[str, Any]) -> Dict[str, Any]:
         "bpm": bpm_str,
         "comment": "; ".join(comment_parts),
         "uri": uri,
+        "album_artist": _as_str(track.get("album_artist")),
+        "track_number": _as_str(track.get("track_number")),
+        "track_total": _as_str(track.get("track_total")),
+        "isrc": _as_str(track.get("isrc") or track.get("ISRC")),
+        "publisher": _as_str(track.get("record_label") or track.get("Record Label")),
         "album_art_url": _as_str(track.get("album_art_url")),  # Pass through album art URL
         "extra": {},
     }
@@ -253,9 +266,12 @@ def apply_template(metadata: Dict[str, Any], template_name: Optional[str]) -> Di
         if _as_str(metadata.get(key)):
             out[key] = _as_str(metadata.get(key))
 
-    for key in ["album", "date", "genre", "bpm", "comment"]:
+    for key in ["album", "date", "genre", "bpm", "comment", "album_artist", "track_number", "isrc", "publisher"]:
         if fields.get(key) and _as_str(metadata.get(key)):
             out[key] = _as_str(metadata.get(key))
+
+    if out.get("track_number") and _as_str(metadata.get("track_total")):
+        out["track_number"] = f"{out['track_number']}/{_as_str(metadata.get('track_total'))}"
 
     # pass-through for cover art decisions and provenance
     out["uri"] = _as_str(metadata.get("uri"))
@@ -286,6 +302,7 @@ class MusicBrainzMatch:
 
 
 _last_mb_request_at = 0.0
+_mb_rate_lock = threading.Lock()
 
 
 def _mb_get_json(url: str, timeout: int = 15, max_retries: int = 3, base_delay: float = 0.75) -> Optional[Dict[str, Any]]:
@@ -306,10 +323,12 @@ def _mb_get_json(url: str, timeout: int = 15, max_retries: int = 3, base_delay: 
     for attempt in range(max_retries + 1):
         try:
             # Rate limiting - ensure we don't exceed MusicBrainz limits
-            now = time.time()
-            wait = MB_RATE_LIMIT_SECONDS - (now - _last_mb_request_at)
-            if wait > 0:
-                time.sleep(wait)
+            # even when several songs are being tagged at once
+            with _mb_rate_lock:
+                wait = MB_RATE_LIMIT_SECONDS - (time.time() - _last_mb_request_at)
+                if wait > 0:
+                    time.sleep(wait)
+                _last_mb_request_at = time.time()
             
             # Create request with proper headers
             req = urllib.request.Request(
@@ -601,8 +620,12 @@ def _embed_mp3(path: str, tags: Dict[str, str], cover_bytes: Optional[bytes], co
 
     # Use raw ID3 for comment and cover art (EasyID3 doesn't support them properly)
     try:
-        from mutagen.id3 import COMM
+        from mutagen.id3 import COMM, TPE2, TPUB, TRCK, TSRC
         id3 = ID3(path)
+
+        for frame, key in ((TPE2, "album_artist"), (TRCK, "track_number"), (TSRC, "isrc"), (TPUB, "publisher")):
+            if tags.get(key):
+                id3.setall(frame.__name__, [frame(encoding=3, text=tags[key])])
         
         # Add comment if provided
         if tags.get("comment"):
@@ -610,18 +633,35 @@ def _embed_mp3(path: str, tags: Dict[str, str], cover_bytes: Optional[bytes], co
         
         # Add cover art if provided
         if cover_bytes:
-            id3["APIC"] = APIC(
-                encoding=3,
+            id3.setall("APIC", [APIC(
+                encoding=0,
                 mime=cover_mime or "image/jpeg",
                 type=3,
                 desc="Cover",
                 data=cover_bytes,
-            )
-        
-        id3.save(path)
-    except Exception:
+            )])
+
+        # ID3v2.3 is the version iPods and other older players read most reliably.
+        id3.update_to_v23()
+        id3.save(path, v2_version=3)
+    except Exception as e:
         # Not fatal if comment/cover fails
-        pass
+        log_warning(f"Couldn't write extra tags to {os.path.basename(path)}: {e}")
+
+
+def _extra_vorbis_tags(tags: Dict[str, str]) -> Dict[str, str]:
+    """Return the album artist, track number, ISRC and label under their FLAC/Ogg names.
+
+    @param tags: Tags chosen by the metadata template.
+    """
+    number, _, total = tags.get("track_number", "").partition("/")
+    return {
+        "albumartist": tags.get("album_artist", ""),
+        "tracknumber": number,
+        "tracktotal": total,
+        "isrc": tags.get("isrc", ""),
+        "organization": tags.get("publisher", ""),
+    }
 
 
 def _embed_flac(path: str, tags: Dict[str, str], cover_bytes: Optional[bytes], cover_mime: Optional[str]) -> None:
@@ -636,6 +676,7 @@ def _embed_flac(path: str, tags: Dict[str, str], cover_bytes: Optional[bytes], c
             "genre": tags.get("genre", ""),
             "bpm": tags.get("bpm", ""),
             "comment": tags.get("comment", ""),
+            **_extra_vorbis_tags(tags),
         },
     )
 
@@ -665,6 +706,7 @@ def _embed_vorbis(path: str, tags: Dict[str, str], cover_bytes: Optional[bytes],
             "genre": tags.get("genre", ""),
             "bpm": tags.get("bpm", ""),
             "comment": tags.get("comment", ""),
+            **_extra_vorbis_tags(tags),
         },
     )
     audio.save()
@@ -682,6 +724,7 @@ def _embed_opus(path: str, tags: Dict[str, str], cover_bytes: Optional[bytes], _
             "genre": tags.get("genre", ""),
             "bpm": tags.get("bpm", ""),
             "comment": tags.get("comment", ""),
+            **_extra_vorbis_tags(tags),
         },
     )
     audio.save()
@@ -706,6 +749,11 @@ def _embed_m4a(path: str, tags: Dict[str, str], cover_bytes: Optional[bytes], co
             pass
     if tags.get("comment"):
         audio["\xa9cmt"] = [tags["comment"]]
+    if tags.get("album_artist"):
+        audio["aART"] = [tags["album_artist"]]
+    number, _, total = tags.get("track_number", "").partition("/")
+    if number.isdigit():
+        audio["trkn"] = [(int(number), int(total) if total.isdigit() else 0)]
 
     if cover_bytes:
         fmt = MP4Cover.FORMAT_PNG if (cover_mime == "image/png") else MP4Cover.FORMAT_JPEG
@@ -819,6 +867,13 @@ def embed_track_metadata(
         log_warning(f"Metadata skip: unsupported extension {ext}: {audio_path}")
         return False
 
+    if get_metadata_template(template).get("spotify_lookup"):
+        from spotify_api.track_page import fetch_track_details
+
+        # The playlist's own values win, the public page only fills what it left out.
+        found = fetch_track_details(_as_str(track.get("uri") or track.get("Track URI")))
+        track = {**found, **{k: v for k, v in track.items() if v not in (None, "")}}
+
     base_meta = normalize_track_metadata(track)
     base_meta = correct_metadata(base_meta)
 
@@ -855,6 +910,10 @@ def embed_track_metadata(
         "genre": _as_str(meta.get("genre")),
         "bpm": _as_str(meta.get("bpm")),
         "comment": _as_str(meta.get("comment")),
+        "album_artist": _as_str(meta.get("album_artist")),
+        "track_number": _as_str(meta.get("track_number")),
+        "isrc": _as_str(meta.get("isrc")),
+        "publisher": _as_str(meta.get("publisher")),
     }
 
     tpl = get_metadata_template(template)

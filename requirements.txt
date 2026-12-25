@@ -1,6 +1,6 @@
 psutil
 colorama
-yt-dlp
+yt-dlp[default]
 mutagen
 schedule
 questionary

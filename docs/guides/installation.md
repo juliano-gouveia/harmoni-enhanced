@@ -18,7 +18,7 @@ The easiest way to use HARMONI - no installation required.
 
 ### Download
 
-1. Go to [GitHub Releases](https://github.com/Ssenseii/harmoni/releases)
+1. Go to [GitHub Releases](https://github.com/juliano-gouveia/harmoni-enhanced/releases)
 2. Download `HARMONI.exe` (Windows) or `HARMONI-macos-arm64.dmg` (macOS)
 3. Double-click to run
 
@@ -88,7 +88,7 @@ This script:
 #### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/Ssenseii/harmoni.git
+git clone https://github.com/juliano-gouveia/harmoni-enhanced.git
 cd harmoni
 ```
 

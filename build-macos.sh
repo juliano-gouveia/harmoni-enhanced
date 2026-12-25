@@ -71,6 +71,7 @@ pyinstaller \
     --onedir \
     --icon HARMONI.icns \
     --add-data "gui/resources/icons:gui/resources/icons" \
+    --add-data "gui/resources/video_picker.js:gui/resources" \
     --add-binary "bin/ffmpeg:bin" \
     --add-binary "bin/ffprobe:bin" \
     --add-binary "bin/yt-dlp:bin" \

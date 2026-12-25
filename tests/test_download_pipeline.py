@@ -46,7 +46,7 @@ class TestBaseDownloaderCommand(unittest.TestCase):
                  mock.patch("downloader.base_downloader._record_failure"):
                 _download_worker(track, td, "mp3", config={})
 
-            cmd = popen.call_args[0][0]
+            cmd = popen.call_args_list[0][0][0]
             self.assertEqual(cmd[0], "yt-dlp")
             self.assertIn("ytsearch1:Artist A - Song One", cmd)
             self.assertIn("-x", cmd)

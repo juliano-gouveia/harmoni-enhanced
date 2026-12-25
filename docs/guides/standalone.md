@@ -6,7 +6,7 @@ HARMONI is available as a standalone executable that requires no Python installa
 
 ### From GitHub Releases
 
-1. Go to the [Releases page](https://github.com/Ssenseii/harmoni/releases)
+1. Go to the [Releases page](https://github.com/juliano-gouveia/harmoni-enhanced/releases)
 2. Download the version for your platform:
    - **Windows**: `HARMONI.exe`
    - **macOS (Apple Silicon)**: `HARMONI-macos-arm64.dmg`
@@ -263,7 +263,7 @@ The standalone executable has some limitations compared to the Python version:
 
 To update the standalone version:
 
-1. Download the latest release from [GitHub](https://github.com/Ssenseii/harmoni/releases)
+1. Download the latest release from [GitHub](https://github.com/juliano-gouveia/harmoni-enhanced/releases)
 2. Replace the old executable (or drag the new `.app` to Applications on macOS)
 3. Your `config.json` and data files are preserved
 

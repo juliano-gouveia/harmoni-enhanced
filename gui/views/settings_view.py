@@ -1,12 +1,14 @@
 """Settings view for configuration management."""
 
 import os
+
+import psutil
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QLineEdit, QComboBox, QCheckBox,
     QGroupBox, QFormLayout, QFileDialog, QMessageBox,
     QSpacerItem, QSizePolicy, QScrollArea, QFrame,
-    QProgressBar
+    QProgressBar, QSpinBox
 )
 from PySide6.QtCore import Qt, Signal, QTimer
 
@@ -18,11 +20,53 @@ from utils.ffmpeg import check_ffmpeg_available
 from tools.ytdlp_update_checker import check_ytdlp_updates
 
 
+class PathLabel(QLabel):
+    """A label that wraps long file paths, which would otherwise push the page wider than the window."""
+
+    def __init__(self, text: str, parent=None):
+        """Create the label.
+
+        @param text: First text to show.
+        @param parent: Optional Qt parent.
+        """
+        super().__init__(text, parent)
+        self.setWordWrap(True)
+
+    def setText(self, text: str):
+        """Show text, letting it wrap after each slash.
+
+        @param text: Text that may hold a file path.
+        """
+        super().setText(text.replace("\\", "\\\u200b").replace("/", "/\u200b"))
+
+
 class ScrollSafeComboBox(QComboBox):
     """A combo box that only reacts to the mouse wheel after it is clicked, so scrolling the page never changes it."""
 
     def __init__(self, parent=None):
         """Create the combo box.
+
+        @param parent: Optional Qt parent.
+        """
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.StrongFocus)
+
+    def wheelEvent(self, event):
+        """Pass the wheel to the page unless the box has focus.
+
+        @param event: The wheel event.
+        """
+        if self.hasFocus():
+            super().wheelEvent(event)
+        else:
+            event.ignore()
+
+
+class ScrollSafeSpinBox(QSpinBox):
+    """A number box that only reacts to the mouse wheel after a click, like the combo boxes."""
+
+    def __init__(self, parent=None):
+        """Create the number box.
 
         @param parent: Optional Qt parent.
         """
@@ -70,7 +114,7 @@ class SettingsView(QWidget):
 
         scroll_widget = QWidget()
         layout = QVBoxLayout(scroll_widget)
-        layout.setContentsMargins(30, 20, 30, 20)
+        layout.setContentsMargins(32, 24, 32, 28)
         layout.setSpacing(16)
 
         # Title
@@ -79,7 +123,7 @@ class SettingsView(QWidget):
         layout.addWidget(title)
 
         # Dependencies Group
-        deps_group = QGroupBox("Dependencies")
+        deps_group = QGroupBox("Tools")
         deps_layout = QVBoxLayout(deps_group)
         deps_layout.setSpacing(14)
 
@@ -96,7 +140,7 @@ class SettingsView(QWidget):
         self.ffmpeg_status_icon = QLabel("●")
         self.ffmpeg_status_icon.setFixedWidth(20)
         status_row.addWidget(self.ffmpeg_status_icon)
-        self.ffmpeg_status_label = QLabel("Checking...")
+        self.ffmpeg_status_label = PathLabel("Checking...")
         status_row.addWidget(self.ffmpeg_status_label, 1)
         self.ffmpeg_install_btn = QPushButton("Install FFmpeg")
         self.ffmpeg_install_btn.setObjectName("secondary")
@@ -134,9 +178,7 @@ class SettingsView(QWidget):
 
         # --- Separator ---
         sep = QFrame()
-        sep.setFrameShape(QFrame.HLine)
-        sep.setStyleSheet(f"color: {COLORS['border']};")
-        sep.setFixedHeight(1)
+        sep.setObjectName("divider")
         deps_layout.addWidget(sep)
 
         # --- yt-dlp section ---
@@ -152,7 +194,7 @@ class SettingsView(QWidget):
         self.ytdlp_status_icon = QLabel("●")
         self.ytdlp_status_icon.setFixedWidth(20)
         ytdlp_status_row.addWidget(self.ytdlp_status_icon)
-        self.ytdlp_status_label = QLabel("Checking...")
+        self.ytdlp_status_label = PathLabel("Checking...")
         ytdlp_status_row.addWidget(self.ytdlp_status_label, 1)
         self.ytdlp_update_btn = QPushButton("Check for Updates")
         self.ytdlp_update_btn.setObjectName("secondary")
@@ -188,10 +230,8 @@ class SettingsView(QWidget):
         ytdlp_path_row.addWidget(ytdlp_browse_btn)
         deps_layout.addLayout(ytdlp_path_row)
 
-        layout.addWidget(deps_group)
-
         # Output Settings Group
-        output_group = QGroupBox("Output Settings")
+        output_group = QGroupBox("Music folder")
         output_layout = QVBoxLayout(output_group)
         output_layout.setSpacing(10)
 
@@ -219,7 +259,7 @@ class SettingsView(QWidget):
         layout.addWidget(output_group)
 
         # Spotify Settings Group
-        spotify_group = QGroupBox("Spotify Settings")
+        spotify_group = QGroupBox("Spotify")
         spotify_layout = QVBoxLayout(spotify_group)
         spotify_layout.setSpacing(10)
 
@@ -252,9 +292,26 @@ class SettingsView(QWidget):
         layout.addWidget(spotify_group)
 
         # Download Settings Group
-        download_group = QGroupBox("Download Settings")
+        download_group = QGroupBox("Downloads")
         download_layout = QVBoxLayout(download_group)
         download_layout.setSpacing(10)
+
+        memory_label = QLabel("Memory limit")
+        memory_label.setObjectName("muted")
+        download_layout.addWidget(memory_label)
+        self.memory_spin = ScrollSafeSpinBox()
+        self.memory_spin.setRange(0, 64)
+        self.memory_spin.setSuffix(" GB")
+        self.memory_spin.setSpecialValueText("No limit")
+        self.memory_spin.setMaximumWidth(200)
+        download_layout.addWidget(self.memory_spin)
+        memory_hint = QLabel(
+            f"New songs wait while HARMONI and its downloads use this much. This computer has "
+            f"{round(psutil.virtual_memory().total / 1024 ** 3)} GB. One song can always download."
+        )
+        memory_hint.setObjectName("muted")
+        memory_hint.setWordWrap(True)
+        download_layout.addWidget(memory_hint)
 
         sleep_label = QLabel("Sleep between downloads (seconds)")
         sleep_label.setObjectName("muted")
@@ -289,7 +346,7 @@ class SettingsView(QWidget):
         layout.addWidget(download_group)
 
         # Metadata Settings Group
-        metadata_group = QGroupBox("Metadata Settings")
+        metadata_group = QGroupBox("Song details")
         metadata_layout = QVBoxLayout(metadata_group)
         metadata_layout.setSpacing(10)
 
@@ -309,7 +366,7 @@ class SettingsView(QWidget):
         layout.addWidget(metadata_group)
 
         # Backup Settings Group
-        backup_group = QGroupBox("Backup Settings")
+        backup_group = QGroupBox("Backups")
         backup_layout = QVBoxLayout(backup_group)
         backup_layout.setSpacing(10)
 
@@ -325,6 +382,7 @@ class SettingsView(QWidget):
         backup_layout.addWidget(self.max_backups_input)
 
         layout.addWidget(backup_group)
+        layout.addWidget(deps_group)
 
         # Spacer
         layout.addSpacerItem(QSpacerItem(20, 20, QSizePolicy.Minimum, QSizePolicy.Expanding))
@@ -333,9 +391,8 @@ class SettingsView(QWidget):
         main_layout.addWidget(scroll, 1)
 
         save_bar = QFrame()
-        save_bar.setObjectName("card")
         buttons_layout = QHBoxLayout(save_bar)
-        buttons_layout.setContentsMargins(30, 12, 30, 12)
+        buttons_layout.setContentsMargins(32, 10, 32, 14)
         buttons_layout.addStretch()
 
         reset_btn = QPushButton("Reset to Defaults")
@@ -360,6 +417,7 @@ class SettingsView(QWidget):
         self.format_combo.setCurrentText(self.config.get("audio_format", "mp3"))
         self.client_id_input.setText(self.config.get("spotify_client_id", ""))
         self.redirect_uri_input.setText(self.config.get("spotify_redirect_uri", "http://127.0.0.1:8888/callback"))
+        self.memory_spin.setValue(self.config.get("memory_limit_gb", 2))
         self.sleep_input.setText(str(self.config.get("sleep_between", 5)))
         self.retry_input.setText(str(self.config.get("retry_attempts", 3)))
         self.ytdlp_args_input.setText(self.config.get("ytdlp_extra_args", ""))
@@ -377,14 +435,14 @@ class SettingsView(QWidget):
         available, message = check_ffmpeg_available()
 
         if available:
-            self.ffmpeg_status_icon.setStyleSheet("color: #4caf50; font-size: 14px;")
+            self.ffmpeg_status_icon.setStyleSheet(f"color: {COLORS['success']}; font-size: 14px;")
             self.ffmpeg_status_label.setText(f"Installed: {message.replace('FFmpeg found at: ', '')}")
-            self.ffmpeg_status_label.setStyleSheet("color: #4caf50;")
+            self.ffmpeg_status_label.setStyleSheet(f"color: {COLORS['success']};")
             self.ffmpeg_install_btn.setText("Reinstall")
         else:
-            self.ffmpeg_status_icon.setStyleSheet("color: #ef5350; font-size: 14px;")
+            self.ffmpeg_status_icon.setStyleSheet(f"color: {COLORS['error']}; font-size: 14px;")
             self.ffmpeg_status_label.setText("Not installed")
-            self.ffmpeg_status_label.setStyleSheet("color: #ef5350;")
+            self.ffmpeg_status_label.setStyleSheet(f"color: {COLORS['error']};")
             self.ffmpeg_install_btn.setText("Install FFmpeg")
 
     def _install_ffmpeg(self):
@@ -457,21 +515,21 @@ class SettingsView(QWidget):
         @param version: Reported yt-dlp version, or an empty string when unknown.
         """
         if found_path and version:
-            self.ytdlp_status_icon.setStyleSheet("color: #4caf50; font-size: 14px;")
+            self.ytdlp_status_icon.setStyleSheet(f"color: {COLORS['success']}; font-size: 14px;")
             self.ytdlp_status_label.setText(f"Installed: {version} ({found_path})")
-            self.ytdlp_status_label.setStyleSheet("color: #4caf50;")
+            self.ytdlp_status_label.setStyleSheet(f"color: {COLORS['success']};")
             self.ytdlp_update_btn.setText("Check for Updates")
             self.ytdlp_update_btn.setEnabled(True)
         elif found_path:
-            self.ytdlp_status_icon.setStyleSheet("color: #4caf50; font-size: 14px;")
+            self.ytdlp_status_icon.setStyleSheet(f"color: {COLORS['success']}; font-size: 14px;")
             self.ytdlp_status_label.setText(f"Installed: {found_path}")
-            self.ytdlp_status_label.setStyleSheet("color: #4caf50;")
+            self.ytdlp_status_label.setStyleSheet(f"color: {COLORS['success']};")
             self.ytdlp_update_btn.setText("Check for Updates")
             self.ytdlp_update_btn.setEnabled(True)
         else:
-            self.ytdlp_status_icon.setStyleSheet("color: #ef5350; font-size: 14px;")
+            self.ytdlp_status_icon.setStyleSheet(f"color: {COLORS['error']}; font-size: 14px;")
             self.ytdlp_status_label.setText("Not installed")
-            self.ytdlp_status_label.setStyleSheet("color: #ef5350;")
+            self.ytdlp_status_label.setStyleSheet(f"color: {COLORS['error']};")
             self.ytdlp_update_btn.setText("Install yt-dlp")
             self.ytdlp_update_btn.setEnabled(True)
 
@@ -625,6 +683,7 @@ class SettingsView(QWidget):
             self.config["output_dir"] = output_dir
             self.config["audio_format"] = self.format_combo.currentText()
             self.config["spotify_client_id"] = self.client_id_input.text().strip()
+            self.config["memory_limit_gb"] = self.memory_spin.value()
             self.config["sleep_between"] = self._safe_int(self.sleep_input.text(), 5)
             self.config["retry_attempts"] = self._safe_int(self.retry_input.text(), 3)
             self.config["ytdlp_extra_args"] = self.ytdlp_args_input.text().strip()

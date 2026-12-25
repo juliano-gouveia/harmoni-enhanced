@@ -254,7 +254,9 @@ class TestGuiMainStartup(unittest.TestCase):
             "tools.ytdlp_update_checker.check_ytdlp_updates", side_effect=order.check
         ), mock.patch.object(
             gui.main_window, "MainWindow", return_value=fake_window
-        ), mock.patch("gui.resources.icons.get_app_icon"):
+        ), mock.patch("gui.resources.icons.get_app_icon"), mock.patch(
+            "gui.workers.queue_storage.QueueStorage"
+        ):
             order.check.return_value = update_info
             with self.assertRaises(SystemExit):
                 gui_main.main()
