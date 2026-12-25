@@ -4,6 +4,7 @@
 (() => {
   const PICK_URL = "https://www.youtube.com/harmoni-use?v=";
   const CARDS = "ytd-video-renderer, ytd-compact-video-renderer, yt-lockup-view-model";
+  const ADS = "ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer";
   const BUTTON = "harmoni-use-video";
 
   const videoId = (href) => {
@@ -37,7 +38,7 @@
   const update = () => {
     for (const card of document.querySelectorAll(CARDS)) {
       const button = card.querySelector("." + BUTTON);
-      if (!cardVideoId(card)) {
+      if (!cardVideoId(card) || card.closest(ADS)) {
         button?.remove();
       } else if (!button) {
         const added = makeButton(() => cardVideoId(card), { alignSelf: "flex-start", margin: "10px 0" });

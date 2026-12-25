@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 - **Queue filters**: Show songs by status, or filter by artist, track or source.
 - **Source folders**: "Save in source folders" puts each playlist in its own folder. A song that is in several playlists is downloaded once and copied to the others.
 - **Full metadata**: Downloads get album, album artist, track number, year, genre, ISRC, label and cover art where Spotify or the CSV provides them.
+- **Better song matching**: when no video in the first search results has the right length, HARMONI looks at more results and compares the title, the channel and the length. This finds songs uploaded under just their title on the artist's own channel, and allows 5 seconds more difference in length.
 - **Memory limit**: Settings has a limit for how much memory HARMONI and its downloads may use (2 GB by default). New songs wait while it is reached. Downloading and converting also run at a lower priority, so the computer stays responsive.
 - **Live progress**: Each running download shows how far it is.
 

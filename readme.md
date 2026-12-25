@@ -22,7 +22,7 @@ Built for downloading very large libraries, such as filling an iPod with thousan
 | **Keeping your PC usable** | - | Memory limit, and downloads make way for your other programs |
 | **Look** | - | New dark design with album covers and a sound wave that fills as you download |
 
-It also retries downloads YouTube refuses with a 403 error, finds songs YouTube hides from short searches, and stops with a clear message when a setting is wrong instead of failing every song. The [changelog](changelog.md) has the full list.
+It also retries downloads YouTube refuses with a 403 error, finds songs uploaded under just their title by checking the channel name, finds songs YouTube hides from short searches, and stops with a clear message when a setting is wrong instead of failing every song. The [changelog](changelog.md) has the full list.
 
 ## Features
 
@@ -45,7 +45,8 @@ It also retries downloads YouTube refuses with a 403 error, finds songs YouTube 
 Download from the [Releases](https://github.com/juliano-gouveia/harmoni-enhanced/releases) page:
 
 - **Windows**: `HARMONI-Enhanced-Windows.zip` — unzip it anywhere and double-click `HARMONI.exe`
-- **macOS and Linux**: there is no ready-made app yet, so use the Python installation below
+- **Linux**: `Harmoni-Linux.tar.gz` — built automatically and not tried yet
+- **macOS**: there is no ready-made app yet, so use the Python installation below
 
 No Python installation required. FFmpeg and yt-dlp are bundled. Windows may warn about an unknown publisher because the app is not signed.
 
