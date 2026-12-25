@@ -35,22 +35,28 @@ def existing_track_keys_in_dir(directory: str) -> set:
 def find_existing_track(directory: str, track: dict):
     """
     Return the path of an already-downloaded audio file matching the track, or None.
+
+    A converted file comes before the YouTube audio it was made from, whatever order the folder is listed in.
     """
     if not os.path.isdir(directory):
         return None
 
     audio_extensions = {".mp3", ".m4a", ".opus", ".flac", ".wav", ".ogg", ".webm"}
+    youtube_extensions = (".m4a", ".opus", ".webm")
     key = track_key(track)
 
+    source = None
     try:
         for filename in os.listdir(directory):
             name, ext = os.path.splitext(filename)
             if ext.lower() in audio_extensions and normalize_match_key(name) == key:
-                return os.path.join(directory, filename)
+                if ext.lower() not in youtube_extensions:
+                    return os.path.join(directory, filename)
+                source = source or os.path.join(directory, filename)
     except OSError:
         pass
 
-    return None
+    return source
 
 
 def check_downloaded_files(output_dir, tracks):

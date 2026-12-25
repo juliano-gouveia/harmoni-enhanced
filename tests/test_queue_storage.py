@@ -136,13 +136,17 @@ class TestQueueStorage(unittest.TestCase):
         worker = DownloadWorker(queue, {"output_dir": self.tmp.name, "enable_metadata_embedding": False})
         mp3, webm = (os.path.join(self.tmp.name, "A - B" + ext) for ext in (".mp3", ".webm"))
         done = DownloadResult(True, mp3, None)
-        for files, again in (((mp3, webm), True), ((webm,), True), ((mp3,), False)):
+        listdir = os.listdir
+        for files, again, backwards in (((mp3, webm), True, False), ((mp3, webm), True, True), ((webm,), True, False),
+                                        ((mp3,), False, False)):
             for path in (mp3, webm):
                 if os.path.exists(path):
                     os.remove(path)
             for path in files:
                 open(path, "wb").close()
             with mock.patch("gui.workers.download_worker.run_download", return_value=done) as run, \
+                 mock.patch("utils.track_checker.os.listdir",
+                            side_effect=lambda d: sorted(listdir(d), reverse=backwards)), \
                  mock.patch("gui.workers.download_worker.has_title_tag", return_value=False):
                 self.assertTrue(worker._download_single(item)[0])
             self.assertEqual(run.called, again, files)
