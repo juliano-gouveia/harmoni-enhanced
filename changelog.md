@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - **Wrong yt-dlp arguments or unreadable cookies** stop the queue with a message and keep the songs waiting, instead of failing every song.
 - **Saved settings** now apply to downloads that are already running.
+- **YouTube refusing downloads in the ready-made apps**: Deno is now included, which yt-dlp needs to download from YouTube reliably.
 - **HTTP 403 errors** are retried with a fresh link, and searches YouTube hides are tried again with a longer query.
 - **yt-dlp installed with pip** is found without activating the virtual environment.
 

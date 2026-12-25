@@ -78,6 +78,15 @@ jobs:
         run: |
           Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile bin\yt-dlp.exe
 
+      # Without a JavaScript runtime, YouTube refuses some downloads
+      - name: Download Deno (Windows)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -OutFile deno.zip
+          Expand-Archive deno.zip -DestinationPath bin
+          Remove-Item deno.zip
+          Invoke-WebRequest "https://raw.githubusercontent.com/denoland/deno/main/LICENSE.md" -OutFile DENO-LICENSE.txt
+
       - name: Build with PyInstaller (Windows)
         shell: pwsh
         run: |
@@ -105,6 +114,7 @@ jobs:
             --add-binary "bin/ffmpeg.exe;bin" `
             --add-binary "bin/ffprobe.exe;bin" `
             --add-binary "bin/yt-dlp.exe;bin" `
+            --add-binary "bin/deno.exe;bin" `
             --add-data "config.json.example;." `
             @qtExcludeArgs `
             gui_main.py
@@ -114,7 +124,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path release_win | Out-Null
           Copy-Item dist\HARMONI release_win\HARMONI-Enhanced -Recurse
-          Copy-Item LICENSE, FFMPEG-LICENSE.txt release_win\HARMONI-Enhanced\
+          Copy-Item LICENSE, FFMPEG-LICENSE.txt, DENO-LICENSE.txt release_win\HARMONI-Enhanced\
           Compress-Archive -Path release_win\* -DestinationPath HARMONI-Enhanced-Windows.zip
 
       - name: Upload artifact
@@ -156,6 +166,12 @@ jobs:
           curl -fL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos -o bin/yt-dlp
           chmod +x bin/yt-dlp
 
+      - name: Download Deno (macOS)
+        run: |
+          curl -fL https://github.com/denoland/deno/releases/latest/download/deno-aarch64-apple-darwin.zip -o deno.zip
+          unzip deno.zip -d bin
+          rm deno.zip
+
       - name: Convert icon to .icns
         run: |
           mkdir -p icon.iconset
@@ -190,6 +206,7 @@ jobs:
             --add-binary "bin/ffmpeg:bin" \
             --add-binary "bin/ffprobe:bin" \
             --add-binary "bin/yt-dlp:bin" \
+            --add-binary "bin/deno:bin" \
             --add-data "config.json.example:." \
             "${QT_EXCLUDE_ARGS[@]}" \
             gui_main.py
@@ -258,6 +275,12 @@ jobs:
           curl -fL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o bin/yt-dlp
           chmod +x bin/yt-dlp
 
+      - name: Download Deno (Linux)
+        run: |
+          curl -fL https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip -o deno.zip
+          unzip deno.zip -d bin
+          rm deno.zip
+
       - name: Build with PyInstaller (Linux)
         run: |
           # Do not add --strip here: bin/yt-dlp is itself a PyInstaller onefile binary
@@ -276,6 +299,7 @@ jobs:
             --add-binary "bin/ffmpeg:bin" \
             --add-binary "bin/ffprobe:bin" \
             --add-binary "bin/yt-dlp:bin" \
+            --add-binary "bin/deno:bin" \
             --add-data "config.json.example:." \
             "${QT_EXCLUDE_ARGS[@]}" \
             gui_main.py

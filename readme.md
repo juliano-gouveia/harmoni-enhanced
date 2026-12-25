@@ -48,7 +48,7 @@ Download from the [Releases](https://github.com/juliano-gouveia/harmoni-enhanced
 - **Linux**: `Harmoni-Linux.tar.gz` — built automatically and not tried yet
 - **macOS**: there is no ready-made app yet, so use the Python installation below
 
-No Python installation required. FFmpeg and yt-dlp are bundled. Windows may warn about an unknown publisher because the app is not signed.
+No Python installation required. FFmpeg, yt-dlp and Deno are bundled. Windows may warn about an unknown publisher because the app is not signed.
 
 See [Standalone Guide](docs/guides/standalone.md) for details.
 
