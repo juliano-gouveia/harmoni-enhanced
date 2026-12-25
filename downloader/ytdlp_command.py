@@ -46,12 +46,13 @@ class DownloadResult:
 
 
 def get_base_filename(artist: str, track: str) -> str:
-    """Return the "Artist - Track" file stem yt-dlp writes, with forward and back slashes made safe.
+    """Return the "Artist - Track" file stem yt-dlp writes, with slashes and a leading drive letter made safe.
 
     @param artist: Artist name.
     @param track: Track title.
     """
-    return f"{artist} - {track}".replace("/", "-").replace("\\", "-")
+    name = f"{artist} - {track}".replace("/", "-").replace("\\", "-")
+    return re.sub(r"^(\w):", r"\1-", name)  # Windows takes "D:Ream" for a file on the D: drive
 
 
 def _track_names(track: dict) -> tuple[str, str]:

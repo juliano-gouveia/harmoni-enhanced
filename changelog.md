@@ -17,6 +17,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 - **Mouse pointer**: The resize arrows no longer stay on after the mouse crosses the window border.
 - **Songs cut off while converting** are now always downloaded again on Linux too.
+- **Artists such as D:Ream** no longer fail on Windows, which took the start of the file name for a drive.
 
 ## [1.4.0] - 2026-12-25
 

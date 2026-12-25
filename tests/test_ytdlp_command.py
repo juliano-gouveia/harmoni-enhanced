@@ -75,6 +75,7 @@ class TestBuildSearchCommand(unittest.TestCase):
 
     def test_slashes_in_names_are_sanitised(self):
         self.assertEqual(ytdlp_command.get_base_filename("A\\B", "C/D"), "A-B - C-D")
+        self.assertEqual(ytdlp_command.get_base_filename("D:Ream", "D:Reamix"), "D-Ream - D:Reamix")
 
 
 class TestRunDownload(unittest.TestCase):
