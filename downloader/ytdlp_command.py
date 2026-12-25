@@ -21,6 +21,8 @@ DEFAULT_DURATION_TOLERANCE = 15
 MAX_DOWNLOADS_REACHED = 101
 FORBIDDEN_RETRY_DELAY = 2
 SEARCH_RESULTS = 15
+ISRC_RESULTS = 5
+ISRC_SECONDS = 5  # the ISRC names one recording, so its length has to be about the same
 MAX_VIDEOS_TRIED = 3
 DEFAULT_LOOSE_SECONDS = 60
 
@@ -428,8 +430,7 @@ def _run_ytdlp(
 
 
 def _search(
-    artist: str,
-    title: str,
+    query: str,
     config: dict,
     extra_args: list[str],
     popen_hook: Optional[Callable],
@@ -437,8 +438,7 @@ def _search(
 ) -> tuple[list[dict], Optional[DownloadResult]]:
     """Search YouTube and return the videos it lists, and a failed result when the search did not work.
 
-    @param artist: Artist name.
-    @param title: Song title to search for.
+    @param query: yt-dlp search such as "ytsearch15:Artist - Title".
     @param config: App config, read for ytdlp_path.
     @param extra_args: Extra yt-dlp args.
     @param popen_hook: Called with the Popen right after it starts, so a caller can kill it.
@@ -446,7 +446,7 @@ def _search(
     """
     cmd = [
         (config.get("ytdlp_path") or "").strip() or "yt-dlp",
-        f"ytsearch{SEARCH_RESULTS}:{artist} - {title}",
+        query,
         *extra_args,
         "--flat-playlist", "--print", "%(.{id,title,channel,uploader,duration})j",
     ]
@@ -462,6 +462,38 @@ def _search(
     return videos, None if videos else failed
 
 
+def _find_by_isrc(
+    track: dict,
+    config: dict,
+    extra_args: list[str],
+    popen_hook: Optional[Callable],
+    cancel_check: Optional[Callable[[], bool]],
+) -> tuple[list[str], Optional[DownloadResult]]:
+    """Return the ids of the videos YouTube has for the song's ISRC, and a failed result when the search did not work.
+
+    The ISRC is the code of one recording, and labels give it to YouTube with the song. That makes it find songs whose
+    name YouTube takes for something else, so the title only has to be close and the artist is not compared.
+
+    @param track: Track dict with isrc, track and duration_ms.
+    @param config: App config, read for ytdlp_path and the matching profile.
+    @param extra_args: Extra yt-dlp args.
+    @param popen_hook: Called with the Popen right after it starts, so a caller can kill it.
+    @param cancel_check: Polled while yt-dlp runs, a true result terminates the process.
+    """
+    isrc = re.sub(r"[\s-]", "", str(track.get("isrc") or "")).upper()
+    seconds = _duration_seconds(track)
+    if seconds is None or not re.fullmatch(r"[A-Z]{2}[A-Z0-9]{3}\d{7}", isrc):
+        return [], None
+    videos, failed = _search(f"ytsearch{ISRC_RESULTS}:{isrc}", config, extra_args, popen_hook, cancel_check)
+    title = _track_names(track)[1]
+    allowed = min(ISRC_SECONDS, _allowed_seconds(config))
+    for wanted in (title, _simplified_title(title)):
+        found = rank_matches(track, wanted, videos, seconds, allowed, LOOSE)
+        if found:
+            return found[:MAX_VIDEOS_TRIED], None
+    return [], failed
+
+
 def _find_videos(
     track: dict,
     config: dict,
@@ -469,7 +501,7 @@ def _find_videos(
     popen_hook: Optional[Callable],
     cancel_check: Optional[Callable[[], bool]],
 ) -> tuple[list[str], Optional[DownloadResult]]:
-    """Return the ids of the videos that match a song, the best one first, or a failed result when there is none.
+    """Search by name and return the ids of the videos that match, the best one first, or a failed result.
 
     @param track: Track dict with artist, track and duration_ms.
     @param config: App config, read for ytdlp_path and the matching settings.
@@ -485,11 +517,16 @@ def _find_videos(
     titles = [title] + ([simple] if simple and simple != title and profile != EXACT else [])
 
     any_video, first_failure = False, None
+    queries = [f"{artist} - {name}" for name in titles]
+    # Quotes find songs whose name YouTube takes for something else, such as Shepherd - I'M SAVED.
+    queries.append('"{}" "{}"'.format(artist.replace('"', ""), (simple or title).replace('"', "")))
     # YouTube hides every result for some short searches it finds suggestive, and a longer query brings them back.
-    for query in [*titles, f"{simple or title} official audio"]:
-        if any_video and query not in titles:
+    longer = f"{artist} - {simple or title} official audio"
+    for query in [*queries, longer]:
+        if any_video and query == longer:
             break
-        videos, failed = _search(artist, query, config, extra_args, popen_hook, cancel_check)
+        videos, failed = _search(
+            f"ytsearch{SEARCH_RESULTS}:{query}", config, extra_args, popen_hook, cancel_check)
         if failed:
             if failed.error.startswith(FINAL_ERRORS):
                 return [], failed
@@ -578,30 +615,37 @@ def run_download(
             result = _run_once(cmd, output_dir, base_filename, popen_hook, cancel_check, output_hook)
         return result
 
-    search_titles = [None]
-    if is_video_id(track.get("video_id")):
-        videos = [track]
-    elif _duration_seconds(track) is None and match_profile(config) != EXACT:
-        videos = [track]
-        simple = _simplified_title(title)
-        if simple and simple != title:
-            search_titles.append(simple)
-        search_titles.append(f"{simple or title} official audio")
-    else:
-        found, failed = _find_videos(track, config, extra, popen_hook, cancel_check)
-        if failed:
-            return failed
-        videos = [{**track, "video_id": video_id} for video_id in found]
+    def download_first(videos: list[dict], search_titles: list[Optional[str]]) -> DownloadResult:
+        first_error = None
+        for video in videos:
+            for search_title in search_titles:
+                # The last title is only for searches that YouTube hides
+                if len(search_titles) > 1 and search_title is search_titles[-1] and first_error != NO_RESULTS_MESSAGE:
+                    break
+                for args in attempts:
+                    result = download(video, args, search_title)
+                    if result.success or result.error.startswith(FINAL_ERRORS):
+                        return result
+                    first_error = first_error or result.error
+        return DownloadResult(False, None, first_error)
 
-    first_error = None
-    for video in videos:
-        for search_title in search_titles:
-            # The last title is only for searches that YouTube hides
-            if len(search_titles) > 1 and search_title is search_titles[-1] and first_error != NO_RESULTS_MESSAGE:
-                break
-            for args in attempts:
-                result = download(video, args, search_title)
-                if result.success or result.error.startswith(FINAL_ERRORS):
-                    return result
-                first_error = first_error or result.error
-    return DownloadResult(False, None, first_error)
+    if is_video_id(track.get("video_id")):
+        return download_first([track], [None])
+    if _duration_seconds(track) is None and match_profile(config) != EXACT:
+        simple = _simplified_title(title)
+        others = [simple] if simple and simple != title else []
+        return download_first([track], [None, *others, f"{simple or title} official audio"])
+
+    result, tried = None, []
+    for find in (_find_by_isrc, _find_videos):
+        found, failed = find(track, config, extra, popen_hook, cancel_check)
+        if failed and (failed.error.startswith(FINAL_ERRORS) or find is _find_videos):
+            return result or failed
+        found = [video_id for video_id in found if video_id not in tried]
+        tried += found
+        if found:
+            latest = download_first([{**track, "video_id": video_id} for video_id in found], [None])
+            if latest.success or latest.error.startswith(FINAL_ERRORS):
+                return latest
+            result = result or latest
+    return result

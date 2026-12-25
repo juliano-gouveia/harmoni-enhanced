@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.5.1] - 2026-12-25
+
+### Changed
+- **Finding songs**: Songs are first looked up by their ISRC, the code of the exact recording. This finds songs whose name brings up other videos on YouTube. A search with the names in quotes is the last try.
+
 ## [1.5.0] - 2026-12-25
 
 ### Added

@@ -319,6 +319,11 @@ class SettingsView(QWidget):
         self.loose_spin.setSuffix(" seconds")
         self.loose_spin.setMaximumWidth(200)
         match_layout.addWidget(self.loose_spin)
+        isrc_hint = QLabel("Every profile first looks for the song's ISRC, the code Spotify has for each recording. "
+                           "A video found that way only needs about the same title and length.")
+        isrc_hint.setObjectName("muted")
+        isrc_hint.setWordWrap(True)
+        match_layout.addWidget(isrc_hint)
         layout.addWidget(match_group)
 
         # Download Settings Group

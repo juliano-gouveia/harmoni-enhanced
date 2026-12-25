@@ -110,20 +110,20 @@ class TestSearch(unittest.TestCase):
     def test_no_match_says_what_to_do_in_each_profile(self):
         for profile, words in (("exact", "Normal profile"), ("normal", "Loose profile"), ("loose", "Nothing similar")):
             result, downloads, searches = self._run(
-                [], [_video(7, "Other", "Nobody", 200)], config={"match_profile": profile})
+                [], *[[_video(7, "Other", "Nobody", 200)]] * 2, config={"match_profile": profile})
             self.assertIn(words, result.error)
-            self.assertEqual((downloads, len(searches)), ([], 1))
+            self.assertEqual((downloads, searches[1:]), ([], ['ytsearch15:"Yudi Fox" "Moça Louca"']))
 
     def test_profile_and_loose_seconds_come_from_the_config(self):
         videos = [_video(7, "Moça Louca", "Nobody", 290)]
         for config, good in (({}, False), ({"match_profile": "loose"}, False), ({"match_profile": "what"}, False),
                              ({"match_profile": "loose", "loose_match_seconds": 90}, True)):
-            result, _, _ = self._run([self.GOOD], videos, config=config)
+            result, _, _ = self._run([self.GOOD], videos, videos, config=config)
             self.assertEqual(result.success, good, config)
 
     def test_hidden_results_get_a_longer_search(self):
-        _, _, searches = self._run([self.GOOD], [], [_video(7, "Moça Louca", "Yudi Fox", 201)])
-        self.assertEqual(searches[1], "ytsearch15:Yudi Fox - Moça Louca official audio")
+        _, _, searches = self._run([self.GOOD], [], [], [_video(7, "Moça Louca", "Yudi Fox", 201)])
+        self.assertEqual(searches[2], "ytsearch15:Yudi Fox - Moça Louca official audio")
 
     def test_unknown_length_takes_the_first_result_except_in_exact(self):
         track = {"artist": "A", "track": "B", "duration_ms": ""}
@@ -132,6 +132,29 @@ class TestSearch(unittest.TestCase):
         result, downloads, _ = self._run([], track=track, config={"match_profile": "exact"})
         self.assertIn("length isn't known", result.error)
         self.assertEqual(downloads, [])
+
+    def test_the_isrc_is_searched_first(self):
+        track = dict(self.TRACK, isrc="qz-zz8-25-91319")
+        result, downloads, searches = self._run([self.GOOD], [_video(7, "Moca Louca", "Other Name", 203)], track=track)
+        self.assertTrue(result.success)
+        self.assertEqual((downloads[0][-1], searches), ("7", ["ytsearch5:QZZZ82591319"]))
+
+    def test_the_name_is_searched_when_the_isrc_does_not_help(self):
+        track, good = dict(self.TRACK, isrc="QZZZ82591319"), _video(8, "Moça Louca", "Yudi Fox", 200)
+        for wrong in ([], [_video(7, "Moça Louca", "Yudi Fox", 210)], [_video(7, "Something Else", "Yudi Fox", 200)]):
+            _, downloads, searches = self._run([self.GOOD], wrong, [good], track=track)
+            self.assertEqual(([d[-1] for d in downloads], len(searches)), (["8"], 2))
+        # A video that won't download is not tried twice
+        first = _video(7, "Moça Louca", "Yudi Fox", 200)
+        _, downloads, _ = self._run([self.BLOCKED, self.BLOCKED, self.GOOD], [first], [first, good], track=track)
+        self.assertEqual([d[-1] for d in downloads], list("778"))
+        result, _, _ = self._run([self.BLOCKED] * 2, [first], [first], track=track)
+        self.assertEqual(result.error, self.BLOCKED.error)
+
+    def test_a_bad_isrc_is_not_searched(self):
+        _, _, searches = self._run([self.GOOD], [_video(7, "Moça Louca", "Yudi Fox", 201)],
+                                   track=dict(self.TRACK, isrc="none"))
+        self.assertEqual(searches, ["ytsearch15:Yudi Fox - Moça Louca"])
 
     def test_a_settings_problem_stops_after_one_search(self):
         bad = DownloadResult(False, None, ytdlp_command.BAD_ARGS_PREFIX + "x")
