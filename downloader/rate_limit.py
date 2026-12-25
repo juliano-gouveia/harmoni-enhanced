@@ -23,9 +23,7 @@ def rate_warning(count: int, waiting: int, config: dict) -> Optional[tuple[bool,
     """
     signed_in = uses_cookies(build_extra_ytdlp_args(config))
     limit = ACCOUNT_LIMIT if signed_in else GUEST_LIMIT
-    speed = count * SONGS_PER_HOUR_EACH
-    if waiting:
-        speed = min(speed, waiting)
+    speed = min(count * SONGS_PER_HOUR_EACH, waiting)
     if speed <= limit * CLOSE_TO_LIMIT:
         return None
     severe = speed > limit * OVER_LIMIT

@@ -34,7 +34,7 @@ class TestRateWarning(unittest.TestCase):
 
     def test_a_short_queue_is_fine_at_any_speed(self):
         self.assertIsNone(rate_warning(50, 200, {}))
-        self.assertIsNotNone(rate_warning(50, 0, {}))
+        self.assertIsNone(rate_warning(50, 0, {}))
 
 
 class TestSongsAtOnce(unittest.TestCase):
@@ -63,8 +63,9 @@ class TestSongsAtOnce(unittest.TestCase):
 
     def test_warning_follows_the_number_and_the_sign_in(self):
         label = self.view.rate_label
-        self.assertFalse(label.isVisible())
         self.view.parallel_spin.setValue(20)
+        self.assertFalse(label.isVisible(), "an empty queue needs no warning")
+        self.view.queue.add_tracks([{"artist": "A", "track": str(n)} for n in range(3000)])
         self.assertIn("very likely", label.text())
         self.assertTrue(label.isVisible())
         self.view.parallel_spin.setValue(8)
