@@ -56,34 +56,6 @@ class TestBuildSearchCommand(unittest.TestCase):
         self.assertIn("-x", cmd)
         self.assertEqual(_flag_value(cmd, "-o"), os.path.join("out", "Artist A - Song One.%(ext)s"))
 
-    def test_with_duration_searches_five_and_filters_with_default_tolerance(self):
-        track = {"artist": "Artist A", "track": "Song One", "duration_ms": 200000}
-        with NO_FFMPEG:
-            cmd = build_search_command(track, "out", "mp3", {})
-        self.assertIn("ytsearch5:Artist A - Song One", cmd)
-        self.assertEqual(_flag_value(cmd, "--match-filter"), "duration > 185 & duration < 215")
-        self.assertEqual(_flag_value(cmd, "--max-downloads"), "1")
-        self.assertIn("--no-playlist", cmd)
-
-    def test_duration_as_csv_string_is_parsed(self):
-        track = {"artist": "A", "track": "B", "duration_ms": "180500"}
-        with NO_FFMPEG:
-            cmd = build_search_command(track, "out", "mp3", {})
-        self.assertEqual(_flag_value(cmd, "--match-filter"), "duration > 165 & duration < 196")
-
-    def test_empty_or_bad_duration_falls_back_to_single_search(self):
-        for value in ("", "abc", 0, None):
-            with NO_FFMPEG:
-                cmd = build_search_command({"artist": "A", "track": "B", "duration_ms": value}, "out", "mp3", {})
-            self.assertIn("ytsearch1:A - B", cmd, value)
-            self.assertNotIn("--match-filter", cmd)
-
-    def test_tolerance_comes_from_config(self):
-        track = {"artist": "A", "track": "B", "duration_ms": 100000}
-        with NO_FFMPEG:
-            cmd = build_search_command(track, "out", "mp3", {"match_duration_tolerance": 5})
-        self.assertEqual(_flag_value(cmd, "--match-filter"), "duration > 95 & duration < 105")
-
     def test_ffmpeg_location_added_when_found(self):
         with mock.patch("utils.ffmpeg.get_ffmpeg_path", return_value=r"C:\ff\ffmpeg.exe"):
             cmd = build_search_command({"artist": "A", "track": "B"}, "out", "mp3", {})
@@ -110,7 +82,7 @@ class TestRunDownload(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.out = self.tmp.name
-        self.track = {"artist": "Artist A", "track": "Song One", "duration_ms": 200000}
+        self.track = {"artist": "Artist A", "track": "Song One", "video_id": "abcdefghijk"}
         NO_FFMPEG.start()
         self.addCleanup(NO_FFMPEG.stop)
 
@@ -156,18 +128,12 @@ class TestRunDownload(unittest.TestCase):
         self.assertIsNone(result.path)
         self.assertTrue(result.error)
 
-    def test_exit_zero_with_every_result_filtered_reports_duration_mismatch(self):
-        output = "[download] Some Video does not pass filter (duration > 185 & duration < 215), skipping ..\n" * 5
-        with mock.patch("subprocess.Popen", return_value=_fake_proc(0, output)):
-            result = run_download(self.track, self.out, "mp3", {})
-        self.assertFalse(result.success)
-        self.assertIn("track length", result.error)
-
     def test_empty_search_explains_sign_in(self):
         output = "[youtube:search] Extracting URL: ytsearch5:Artist A - Song One\n"
-        with mock.patch("subprocess.Popen", return_value=_fake_proc(0, output)):
-            result = run_download(self.track, self.out, "mp3", {})
-        self.assertEqual(result.error, ytdlp_command.NO_RESULTS_MESSAGE)
+        for length in ({}, {"duration_ms": "200000"}):
+            with mock.patch("subprocess.Popen", return_value=_fake_proc(0, output)):
+                result = run_download({"artist": "Artist A", "track": "Song One", **length}, self.out, "mp3", {})
+            self.assertEqual(result.error, ytdlp_command.NO_RESULTS_MESSAGE)
         self.assertIn("--cookies-from-browser", result.error)
 
     def test_found_video_without_file_keeps_generic_error(self):
@@ -292,7 +258,7 @@ class TestRetries(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         NO_FFMPEG.start()
         self.addCleanup(NO_FFMPEG.stop)
-        self.track = {"artist": "Artist A", "track": "Song One (Remastered 2011)", "duration_ms": 200000}
+        self.track = {"artist": "Artist A", "track": "Song One (Remastered 2011)"}
 
     def test_retries_other_clients_then_simpler_title(self):
         calls = []
@@ -310,7 +276,7 @@ class TestRetries(unittest.TestCase):
         self.assertTrue(result.success)
         self.assertNotIn("--extractor-args", calls[0])
         self.assertEqual(_flag_value(calls[1], "--extractor-args"), ytdlp_command.RETRY_PLAYER_CLIENTS)
-        self.assertEqual(calls[2][1], "ytsearch5:Artist A - Song One")
+        self.assertEqual(calls[2][1], "ytsearch1:Artist A - Song One")
 
     def test_final_errors_are_not_retried(self):
         output = "ERROR: HTTP Error 429: Too Many Requests\n"

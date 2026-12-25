@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 
@@ -33,3 +34,19 @@ def hidden_subprocess_kwargs(background: bool = False) -> dict:
             flags |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x00004000)
         return {"creationflags": flags}
     return {}
+
+
+def show_in_folder(path: str):
+    """Open the file manager with a file selected, or on Linux just its folder.
+
+    @param path: The file to show.
+    """
+    path = os.path.abspath(path)
+    if sys.platform == "win32":
+        # Explorer reads the rest of the line itself, so the quotes have to go around the path only
+        command = f'explorer /select,"{path}"'
+    elif sys.platform == "darwin":
+        command = ["open", "-R", path]
+    else:
+        command = ["xdg-open", os.path.dirname(path)]
+    subprocess.Popen(command, **hidden_subprocess_kwargs())

@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.5.0] - 2026-12-25
+
+### Added
+- **Matching profiles**: Settings has Exact, Normal and Loose for how closely a YouTube video has to match a song. Loose has an adjustable length difference.
+- **Right-click menu** for songs in the queue: play, show in Explorer, retry, choose video, copy the name or remove.
+- **No cap on songs at once**: Any number up to 100, or no limit. The Downloads page warns when that is more than YouTube allows, going by the size of the queue and whether you are signed in.
+
+### Changed
+- **Finding songs**: Titles and channels are always compared now, so the right recording is picked over a music video or live version of similar length.
+- **Name**: The app now calls itself HARMONI Enhanced in its title bar, window title and Home page.
+- **Queue columns** always fill the window. Dragging a border takes the room from the columns to its right.
+
+### Fixed
+- **Mouse pointer**: The resize arrows no longer stay on after the mouse crosses the window border.
+
 ## [1.4.0] - 2026-12-25
 
 ### Added

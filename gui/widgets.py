@@ -6,9 +6,9 @@ from collections import OrderedDict
 from typing import Optional
 
 from PySide6.QtCore import QObject, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap, QValidator
 from PySide6.QtWidgets import (
-    QApplication, QListWidget, QProgressBar, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget
+    QApplication, QListWidget, QProgressBar, QPushButton, QSpinBox, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget
 )
 
 from gui.resources.glyphs import glyph_icon, paint_glyph
@@ -164,6 +164,56 @@ def read_cover(path: str) -> Optional[bytes]:
     except Exception:
         pass  # a cover is decoration, so an unreadable file just has none
     return None
+
+
+class CountSpinBox(QSpinBox):
+    """A number box whose step after the highest number means no limit."""
+
+    NO_LIMIT = "∞"
+
+    def __init__(self, highest: int, parent=None):
+        """Create the box.
+
+        @param highest: Highest number before no limit.
+        @param parent: Optional Qt parent.
+        """
+        super().__init__(parent)
+        self.setRange(1, highest + 1)
+
+    def textFromValue(self, value):
+        """Return the text for a value.
+
+        @param value: Value of the box.
+        """
+        return self.NO_LIMIT if value == self.maximum() else str(value)
+
+    def valueFromText(self, text):
+        """Return the value for a text.
+
+        @param text: Text of the box.
+        """
+        return self.maximum() if text == self.NO_LIMIT else super().valueFromText(text)
+
+    def validate(self, text, position):
+        """Accept the no limit sign next to numbers.
+
+        @param text: Text typed so far.
+        @param position: Cursor position.
+        """
+        if text == self.NO_LIMIT:
+            return QValidator.State.Acceptable, text, position
+        return super().validate(text, position)
+
+    def count(self) -> int:
+        """Return the number, or 0 for no limit."""
+        return 0 if self.value() == self.maximum() else self.value()
+
+    def set_count(self, count: int):
+        """Show a number. Anything above the highest number is no limit.
+
+        @param count: Number to show.
+        """
+        self.setValue(min(count, self.maximum()))
 
 
 class CoverLoader(QObject):

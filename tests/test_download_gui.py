@@ -281,6 +281,14 @@ class TestParallelDownloads(unittest.TestCase):
             worker.run()
         return peak[0], clashes
 
+    def test_no_limit_starts_every_song_at_once(self):
+        queue = DownloadQueue()
+        for n in range(20):
+            queue.add_track("A", str(n))
+        with mock.patch("gui.workers.download_worker.MemoryGuard.hold_reason", return_value=None):
+            peak, _ = self._run_tracking_overlap(queue, parallel_downloads=0)
+        self.assertGreater(peak, 8)
+
     def test_downloads_up_to_the_limit_at_once(self):
         for limit in (1, 3):
             queue = DownloadQueue()

@@ -136,7 +136,7 @@ class TitleBar(QWidget):
             icon_label.setStyleSheet("background: transparent;")
             layout.addWidget(icon_label)
 
-        self.title_label = QLabel("HARMONI")
+        self.title_label = QLabel("HARMONI Enhanced")
         self.title_label.setStyleSheet(
             f"background: transparent; font-size: 14px; font-weight: 700; "
             f"color: {COLORS['text']}; letter-spacing: 2px;")
@@ -257,7 +257,7 @@ class MainWindow(QMainWindow):
         self.setMouseTracking(True)
         self.setContentsMargins(self.RESIZE_MARGIN, self.RESIZE_MARGIN, self.RESIZE_MARGIN, self.RESIZE_MARGIN)
 
-        self.setWindowTitle("HARMONI")
+        self.setWindowTitle("HARMONI Enhanced")
         self.setMinimumSize(1120, 640)  # below this the Downloads controls overlap
         self.resize(1240, 800)
 
@@ -270,6 +270,8 @@ class MainWindow(QMainWindow):
         # Central widget
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
+        # Otherwise the resize arrows of the window border stay on when the mouse moves inside
+        central_widget.setCursor(Qt.ArrowCursor)
 
         # Main vertical layout (title bar + content)
         main_v_layout = QVBoxLayout(central_widget)
@@ -310,6 +312,7 @@ class MainWindow(QMainWindow):
 
         # Status bar
         self._create_status_bar()
+        self.statusBar().setCursor(Qt.ArrowCursor)
 
     def _create_update_banner(self) -> QFrame:
         """Create the (initially hidden) 'new version available' banner."""
@@ -332,7 +335,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(26, 6, 12, 12)
         layout.setSpacing(12)
 
-        self.update_banner_label = QLabel("A new version of HARMONI is available.")
+        self.update_banner_label = QLabel("A new version of HARMONI Enhanced is available.")
         layout.addWidget(self.update_banner_label)
         layout.addStretch()
 
@@ -436,7 +439,7 @@ class MainWindow(QMainWindow):
         """Show the update banner when a newer release is found."""
         self._update_release_url = info.get("release_url")
         self._app_update_text = (
-            f"HARMONI {info.get('latest_version')} is available "
+            f"HARMONI Enhanced {info.get('latest_version')} is available "
             f"(you're on {info.get('current_version')})."
         )
         self.app_download_btn.setVisible(True)

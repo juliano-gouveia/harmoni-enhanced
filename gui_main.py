@@ -184,7 +184,7 @@ def main():
     # Create application
     app = QApplication(sys.argv)
     app.setApplicationName("HARMONI")
-    app.setApplicationDisplayName("HARMONI - Music Downloader")
+    app.setApplicationDisplayName("HARMONI Enhanced")
     app.setOrganizationName("HARMONI")
 
     # Create config if needed

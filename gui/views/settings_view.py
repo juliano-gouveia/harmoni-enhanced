@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal, QTimer
 
 from config import save_config, validate_config, DEFAULT_CONFIG, load_config
+from downloader.video_match import EXACT, EXACT_SECONDS, LOOSE, NORMAL, allowed_seconds
+from downloader.ytdlp_command import match_profile
 from gui.notices import notify
 from gui.styles import COLORS
 from gui.workers.ytdlp_update_worker import YtdlpStatusWorker
@@ -291,6 +293,34 @@ class SettingsView(QWidget):
 
         layout.addWidget(spotify_group)
 
+        # How a YouTube video is matched to a song
+        match_group = QGroupBox("Finding songs")
+        match_layout = QVBoxLayout(match_group)
+        match_layout.setSpacing(10)
+        match_label = QLabel("Matching profile")
+        match_label.setObjectName("muted")
+        match_layout.addWidget(match_label)
+        self.match_combo = ScrollSafeComboBox()
+        for name, profile in (("Exact", EXACT), ("Normal", NORMAL), ("Loose", LOOSE)):
+            self.match_combo.addItem(name, profile)
+        self.match_combo.setMaximumWidth(200)
+        self.match_combo.currentIndexChanged.connect(self._update_match_hint)
+        match_layout.addWidget(self.match_combo)
+        self.match_hint = QLabel()
+        self.match_hint.setObjectName("muted")
+        self.match_hint.setWordWrap(True)
+        match_layout.addWidget(self.match_hint)
+        self.loose_label = QLabel("Allowed length difference (longer or shorter)")
+        self.loose_label.setObjectName("muted")
+        match_layout.addWidget(self.loose_label)
+        self.loose_spin = ScrollSafeSpinBox()
+        self.loose_spin.setRange(5, 600)
+        self.loose_spin.setSingleStep(5)
+        self.loose_spin.setSuffix(" seconds")
+        self.loose_spin.setMaximumWidth(200)
+        match_layout.addWidget(self.loose_spin)
+        layout.addWidget(match_group)
+
         # Download Settings Group
         download_group = QGroupBox("Downloads")
         download_layout = QVBoxLayout(download_group)
@@ -417,6 +447,9 @@ class SettingsView(QWidget):
         self.format_combo.setCurrentText(self.config.get("audio_format", "mp3"))
         self.client_id_input.setText(self.config.get("spotify_client_id", ""))
         self.redirect_uri_input.setText(self.config.get("spotify_redirect_uri", "http://127.0.0.1:8888/callback"))
+        self.match_combo.setCurrentIndex(self.match_combo.findData(match_profile(self.config)))
+        self.loose_spin.setValue(self.config.get("loose_match_seconds", 60))
+        self._update_match_hint()
         self.memory_spin.setValue(self.config.get("memory_limit_gb", 2))
         self.sleep_input.setText(str(self.config.get("sleep_between", 5)))
         self.retry_input.setText(str(self.config.get("retry_attempts", 3)))
@@ -429,6 +462,23 @@ class SettingsView(QWidget):
         self.max_backups_input.setText(str(self.config.get("max_backups", 10)))
         self.ffmpeg_path_input.setText(self.config.get("ffmpeg_path", ""))
         self.ytdlp_path_input.setText(self.config.get("ytdlp_path", ""))
+
+    def _update_match_hint(self, *_):
+        """Explain the chosen matching profile."""
+        profile = self.match_combo.currentData()
+        normal = allowed_seconds(NORMAL, self.config.get("match_duration_tolerance", 15), 0)
+        self.match_hint.setText({
+            EXACT: "The video title must have the artist and the full song title and nothing else, apart from words "
+                   f"like Official Audio or Lyrics. The length must match within {EXACT_SECONDS} seconds, because "
+                   "YouTube rounds it. More songs fail, and you can choose their video yourself.",
+            NORMAL: f"The length may differ by up to {normal:g} seconds. The title may be a little different, and the "
+                    "artist can be the channel name instead. Live versions, covers and remixes are left out unless "
+                    "that is the song you want.",
+            LOOSE: "Most of the song title has to be there, but the artist can be missing and other versions count. "
+                   "Finds the most songs, and sometimes the wrong one.",
+        }[profile])
+        self.loose_label.setVisible(profile == LOOSE)
+        self.loose_spin.setVisible(profile == LOOSE)
 
     def _check_ffmpeg_status(self):
         """Check FFmpeg installation status."""
@@ -683,6 +733,8 @@ class SettingsView(QWidget):
             self.config["output_dir"] = output_dir
             self.config["audio_format"] = self.format_combo.currentText()
             self.config["spotify_client_id"] = self.client_id_input.text().strip()
+            self.config["match_profile"] = self.match_combo.currentData()
+            self.config["loose_match_seconds"] = self.loose_spin.value()
             self.config["memory_limit_gb"] = self.memory_spin.value()
             self.config["sleep_between"] = self._safe_int(self.sleep_input.text(), 5)
             self.config["retry_attempts"] = self._safe_int(self.retry_input.text(), 3)

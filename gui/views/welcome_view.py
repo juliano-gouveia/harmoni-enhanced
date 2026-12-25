@@ -197,7 +197,7 @@ class WelcomeView(QWidget):
         layout.setContentsMargins(32, 24, 32, 28)
         layout.setSpacing(16)
 
-        title = QLabel("Welcome to HARMONI")
+        title = QLabel("Welcome to HARMONI Enhanced")
         title.setObjectName("title")
         layout.addWidget(title)
         subtitle = QLabel("Turn your Spotify playlists into music files, with covers and song details included.")

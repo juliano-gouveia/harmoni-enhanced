@@ -12,8 +12,9 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from gui.source_filter import NO_SOURCE
-from gui.views.downloads_view import DownloadsView
-from gui.workers.download_queue import DownloadQueue
+from gui.views.downloads_view import FILE_MANAGER, DownloadsView
+from gui.workers.download_queue import DownloadQueue, DownloadStatus
+from utils.system import show_in_folder
 
 app = QApplication.instance() or QApplication(sys.argv)
 
@@ -113,6 +114,64 @@ class TestSourceFilter(QueueTableCase):
         self.assertEqual(self._visible(), ["7"])
 
 
+class TestSongMenu(QueueTableCase):
+    def _song(self, status: DownloadStatus, **fields):
+        """Add a song with a status and return it."""
+        item = self.queue.add_track("Artist", f"Song {status.value}", "Rap")
+        self.queue.update_item_status(item.id, status, **fields)
+        return item
+
+    def _actions(self, item) -> dict:
+        """Return the menu entries of a song by text."""
+        self.menu = self.view._song_menu(item)
+        return {a.text(): a for a in self.menu.actions() if a.text()}
+
+    def test_entries_fit_the_status(self):
+        always = ["Copy Artist and Title", "Remove from Queue"]
+        for status, first in ((DownloadStatus.COMPLETED, ["Play", FILE_MANAGER]), (DownloadStatus.PENDING, []),
+                              (DownloadStatus.FAILED, ["Retry", "Choose Video"]), (DownloadStatus.CANCELLED, ["Retry"])):
+            self.assertEqual(list(self._actions(self._song(status))), first + always)
+        self.assertEqual(list(self._actions(self._song(DownloadStatus.DOWNLOADING))), always[:1])
+
+    def test_show_in_explorer_gets_the_file_or_says_it_is_gone(self):
+        with mock.patch("gui.views.downloads_view.show_in_folder") as show, \
+                mock.patch("gui.views.downloads_view.notify") as notify:
+            self._actions(self._song(DownloadStatus.COMPLETED, file_path=__file__))[FILE_MANAGER].trigger()
+            show.assert_called_once_with(__file__)
+            self._actions(self._song(DownloadStatus.COMPLETED, file_path="gone.mp3"))[FILE_MANAGER].trigger()
+            show.assert_called_once()
+        self.assertIn("moved or deleted", notify.call_args[0][0])
+
+    def test_retry_and_remove(self):
+        failed, other = self._song(DownloadStatus.FAILED), self._song(DownloadStatus.PENDING)
+        self._actions(failed)["Retry"].trigger()
+        self.assertEqual(failed.status, DownloadStatus.PENDING)
+        remove = self._actions(other)["Remove from Queue"]
+        other.status = DownloadStatus.DOWNLOADING
+        remove.trigger()
+        self.assertIn(other, self.queue.items)
+        other.status = DownloadStatus.PENDING
+        remove.trigger()
+        self.assertEqual(self.queue.items, [failed])
+
+    def test_right_click_opens_the_menu_of_that_row(self):
+        self._song(DownloadStatus.PENDING)
+        item = self._song(DownloadStatus.COMPLETED)
+        table = self.view.table
+        spot = table.visualItemRect(table.item(1, 2)).center()
+        with mock.patch.object(self.view, "_song_menu") as menu:
+            table.customContextMenuRequested.emit(spot)
+            menu.assert_called_once_with(item)
+            table.customContextMenuRequested.emit(QPoint(5, 600))
+            menu.assert_called_once()
+
+    @unittest.skipUnless(sys.platform == "win32", "Explorer")
+    def test_explorer_command_quotes_only_the_path(self):
+        with mock.patch("utils.system.subprocess.Popen") as popen:
+            show_in_folder("C:\\My Music\\A, B - C & D.mp3")
+        self.assertEqual(popen.call_args[0][0], 'explorer /select,"C:\\My Music\\A, B - C & D.mp3"')
+
+
 class TestResizableColumns(QueueTableCase):
     def _drag(self, column: int, by: int):
         """Drag the right border of a column with the mouse."""
@@ -124,31 +183,68 @@ class TestResizableColumns(QueueTableCase):
     def _widths(self) -> list[int]:
         return [self.view.table.columnWidth(c) for c in range(1, 6)]
 
-    def test_columns_fill_the_table_at_first(self):
+    def _assert_full(self):
+        """Check that the columns use exactly the width of the table."""
         self.assertEqual(sum(self._widths()), self.view.table.viewport().width())
 
-    def test_dragging_changes_only_that_column(self):
-        before = self._widths()
-        for index, column in enumerate(range(1, 5)):
-            self._drag(column, 20)
-            before[index] += 20
+    def test_columns_fill_the_table_at_first(self):
+        self._assert_full()
+
+    def test_dragging_trades_width_with_the_column_to_the_right(self):
+        for column in range(1, 4):
+            before = self._widths()
+            self._drag(column, -30)
+            before[column - 1] -= 30
+            before[column] += 30
             self.assertEqual(self._widths(), before)
 
-    def test_the_song_column_takes_a_window_resize(self):
-        self._drag(2, 40)
-        before, table = self._widths(), self.view.table.viewport().width()
-        self.view.resize(1400, 700)
-        app.processEvents()
-        grown = self.view.table.viewport().width() - table
-        self.assertGreater(grown, 0)
-        self.assertEqual(self._widths(), [before[0] + grown, *before[1:]])
-        self.view.resize(1000, 700)
-        app.processEvents()
+    def test_dragging_far_stops_when_the_columns_to_the_right_are_small(self):
+        self._drag(1, 5000)
+        self.assertEqual(self._widths()[1:], [60, 60, 60, 132])
+        self._assert_full()
+        self._drag(1, 5 - self._widths()[0])
+        self.assertEqual(self._widths()[0], 60)
+        self._assert_full()
+
+    def test_moving_back_during_a_drag_restores_the_other_columns(self):
+        header = self.view.table.horizontalHeader()
+        before = self._widths()
+        y, x = header.height() // 2, header.sectionViewportPosition(1) + before[0] - 1
+        for kind, at, held in ((QEvent.MouseMove, x, Qt.NoButton), (QEvent.MouseButtonPress, x, Qt.LeftButton),
+                               (QEvent.MouseMove, x + 250, Qt.LeftButton), (QEvent.MouseMove, x, Qt.LeftButton)):
+            button = Qt.LeftButton if kind == QEvent.MouseButtonPress else Qt.NoButton
+            QApplication.sendEvent(header.viewport(), QMouseEvent(
+                kind, QPointF(at, y), QPointF(header.viewport().mapToGlobal(QPoint(at, y))), button, held,
+                Qt.NoModifier))
         self.assertEqual(self._widths(), before)
+
+    def test_columns_follow_the_window(self):
+        self._drag(1, -100)
+        before = self._widths()
+        for width in (1400, 700, 1900, 1000):
+            self.view.resize(width, 700)
+            app.processEvents()
+            self._assert_full()
+        self.assertEqual(self._widths(), before)
+
+    def test_widths_saved_with_a_gap_fill_the_table(self):
+        self.view = self._view({"queue_column_widths": [2259, 219, 546, 120, 95, 60]})
+        self._assert_full()
+        self.assertEqual(self._widths()[4], 132)
+
+    def test_the_resize_arrows_do_not_stay_on_inside_the_window(self):
+        from config import DEFAULT_CONFIG
+        from gui import main_window
+        with mock.patch.object(main_window.AppUpdateCheckWorker, "start"):
+            window = main_window.MainWindow(dict(DEFAULT_CONFIG))
+        window.setCursor(Qt.SizeHorCursor)  # what moving over the border does
+        for inside in (window.downloads_view, window.sidebar, window.title_bar, window.statusBar()):
+            self.assertEqual(inside.cursor().shape(), Qt.ArrowCursor)
 
     def test_widths_are_saved_and_restored(self):
         self._drag(1, -50)
         self._drag(3, 30)
+        self._assert_full()
         widths = self._widths()
         self.view.columns._save_timer.timeout.emit()
         config = self.save_config.call_args[0][0]

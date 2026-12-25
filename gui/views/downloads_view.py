@@ -1,26 +1,32 @@
 """Downloads view showing the download queue and progress."""
 
+import os
+import sys
+
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTableWidgetItem,
-    QHeaderView, QProgressBar, QMessageBox, QCheckBox, QSpinBox, QComboBox, QLineEdit,
-    QAbstractItemView, QFrame
+    QHeaderView, QProgressBar, QMessageBox, QCheckBox, QComboBox, QLineEdit,
+    QAbstractItemView, QApplication, QFrame, QMenu
 )
-from PySide6.QtCore import QCoreApplication, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QCoreApplication, QPoint, Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices
 
+from downloader.rate_limit import rate_warning
 from gui.notices import notify
 from gui.resources.glyphs import glyph_icon
 from gui.source_filter import SourceFilter
 from gui.styles import COLORS
 from gui.table_columns import ResizableColumns
 from gui.widgets import (
-    FILE_ROLE, CenteredWidgetDelegate, CoverLoader, HintTable, SongDelegate, StatusDelegate, WaveProgress, icon_button
+    FILE_ROLE, CenteredWidgetDelegate, CountSpinBox, CoverLoader, HintTable, SongDelegate, StatusDelegate, WaveProgress, icon_button
 )
 from gui.workers.download_queue import DownloadQueue, DownloadStatus
 from gui.workers.download_worker import MAX_PARALLEL_DOWNLOADS, DownloadWorker, parallel_downloads
+from utils.system import show_in_folder
 
 CANCEL_WAIT_MS = 6000
+FILE_MANAGER = {"win32": "Show in Explorer", "darwin": "Show in Finder"}.get(sys.platform, "Show in Folder")
 
 STATUS_COLORS = {
     DownloadStatus.COMPLETED: COLORS["success"],
@@ -192,16 +198,20 @@ class DownloadsView(QWidget):
         options.addSpacing(10)
 
         options.addWidget(QLabel("Songs at once"))
-        self.parallel_spin = QSpinBox()
-        self.parallel_spin.setRange(1, MAX_PARALLEL_DOWNLOADS)
-        self.parallel_spin.setValue(parallel_downloads(self.config))
+        self.parallel_spin = CountSpinBox(MAX_PARALLEL_DOWNLOADS)
+        self.parallel_spin.set_count(parallel_downloads(self.config))
         self.parallel_spin.setToolTip(
-            "How many songs download at the same time. If YouTube starts rate limiting you, lower this."
+            "How many songs download at the same time. The arrows go past 100 to no limit (∞), "
+            "and then only the memory limit in Settings holds songs back."
         )
         self.parallel_spin.valueChanged.connect(self._on_parallel_changed)
-        self.parallel_spin.setFixedWidth(70)
+        self.parallel_spin.setFixedWidth(74)
         options.addWidget(self.parallel_spin)
         layout.addLayout(options)
+        self.rate_label = QLabel()
+        self.rate_label.setWordWrap(True)
+        self.rate_label.hide()
+        layout.addWidget(self.rate_label)
 
         # Queue. The artist column is hidden because the song column draws it under the title.
         self.table = HintTable("music", "Your queue is empty. Add a playlist from Home, Spotify or YouTube.")
@@ -214,8 +224,10 @@ class DownloadsView(QWidget):
         # Fixed widths, since fitting them to their contents re-measures the rows on every update
         self.table.setObjectName("queueTable")
         self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        header_view.setSectionResizeMode(5, QHeaderView.Fixed)  # just the Choose Video button
+        self.table.setColumnWidth(5, 132)
         self.columns = ResizableColumns(
-            self.table, {1: 340, 2: 140, 3: 120, 4: 200, 5: 132}, 1, self.config.get("queue_column_widths")
+            self.table, {1: 340, 2: 140, 3: 120, 4: 200}, 1, self.config.get("queue_column_widths")
         )
         self.columns.changed.connect(lambda widths: self._save_option("queue_column_widths", widths))
 
@@ -235,6 +247,8 @@ class DownloadsView(QWidget):
         self.table.verticalHeader().setDefaultSectionSize(ROW_HEIGHT)
         self.table.setShowGrid(False)
         self.table.setFocusPolicy(Qt.NoFocus)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._on_context_menu)
         layout.addWidget(self.table, 1)
 
     def _connect_signals(self):
@@ -418,6 +432,7 @@ class DownloadsView(QWidget):
         self.completed_card.set_value(f"{self.queue.completed_count:,}")
         self.failed_card.set_value(f"{self.queue.failed_count:,}")
         self._update_waiting_hint()
+        self._update_rate_warning()
 
     def _on_held_changed(self, reason: str):
         """Say why fewer songs download at once than the user asked for.
@@ -474,6 +489,7 @@ class DownloadsView(QWidget):
         self.config = config
         if self.worker is not None:
             self.worker.config = config
+        self._update_rate_warning()
 
     def _on_queue_completed(self, success: int, failed: int):
         if self.worker is not None and self.worker.stop_reason:
@@ -495,8 +511,9 @@ class DownloadsView(QWidget):
         self.save_by_source_check.setChecked(bool(self.config.get("save_by_source_folder", False)))
         self.save_by_source_check.blockSignals(False)
         self.parallel_spin.blockSignals(True)
-        self.parallel_spin.setValue(parallel_downloads(self.config))
+        self.parallel_spin.set_count(parallel_downloads(self.config))
         self.parallel_spin.blockSignals(False)
+        self._update_rate_warning()
         super().showEvent(event)
 
     def _on_save_by_source_toggled(self, checked: bool):
@@ -506,12 +523,19 @@ class DownloadsView(QWidget):
         """
         self._save_option("save_by_source_folder", bool(checked))
 
-    def _on_parallel_changed(self, count: int):
-        """Remember how many songs to download at once. A running download picks it up straight away.
+    def _on_parallel_changed(self, *_):
+        """Remember how many songs to download at once. A running download picks it up straight away."""
+        self._save_option("parallel_downloads", self.parallel_spin.count())
+        self._update_rate_warning()
 
-        @param count: Number of songs.
-        """
-        self._save_option("parallel_downloads", count)
+    def _update_rate_warning(self):
+        """Warn when this many songs at once is more than YouTube puts up with."""
+        warning = rate_warning(parallel_downloads(self.config), self.queue.pending_count, self.config)
+        if warning:
+            severe, text = warning
+            self.rate_label.setText(text)
+            self.rate_label.setStyleSheet(f"color: {COLORS['error' if severe else 'warning']};")
+        self.rate_label.setVisible(warning is not None)
 
     def _save_option(self, key: str, value):
         """Set a config value and write the config to disk.
@@ -548,6 +572,85 @@ class DownloadsView(QWidget):
         self.start_btn.setEnabled(False)
         self.pause_btn.setEnabled(True)
         self.cancel_btn.setEnabled(True)
+
+    def _on_context_menu(self, position: QPoint):
+        """Open the menu of the song under the mouse.
+
+        @param position: Where the user right-clicked, inside the table.
+        """
+        row = self.table.rowAt(position.y())
+        if row < 0:
+            return
+        self.table.selectRow(row)
+        item = self.queue.get_item(self.table.item(row, 0).data(Qt.UserRole))
+        if item is not None:
+            menu = self._song_menu(item)
+            menu.exec(self.table.viewport().mapToGlobal(position))
+            menu.deleteLater()
+
+    def _song_menu(self, item) -> QMenu:
+        """Return the right-click menu for a song.
+
+        @param item: QueueItem the menu is for.
+        """
+        menu = QMenu(self)
+
+        def add(text: str, icon: str, action):
+            menu.addAction(glyph_icon(icon, COLORS["text_secondary"]), text, action)
+
+        if item.status == DownloadStatus.COMPLETED:
+            add("Play", "play", lambda: self._with_file(item, self._play))
+            add(FILE_MANAGER, "folder", lambda: self._with_file(item, show_in_folder))
+        if item.status in (DownloadStatus.FAILED, DownloadStatus.CANCELLED):
+            add("Retry", "retry", lambda: self._retry_song(item.id))
+        if item.status == DownloadStatus.FAILED:
+            add("Choose Video", "video", lambda: self.choose_video_requested.emit(item.id))
+        add("Copy Artist and Title", "file",
+            lambda: QApplication.clipboard().setText(f"{item.artist} - {item.track}"))
+        if item.status != DownloadStatus.DOWNLOADING:
+            menu.addSeparator()
+            add("Remove from Queue", "trash", lambda: self._remove_song(item.id))
+        return menu
+
+    @staticmethod
+    def _play(path: str):
+        """Open a song in the default music player.
+
+        @param path: The audio file.
+        """
+        QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.abspath(path)))
+
+    @staticmethod
+    def _with_file(item, action):
+        """Do something with a finished song's file, or say that it is gone.
+
+        @param item: QueueItem of the song.
+        @param action: Called with the path of the file.
+        """
+        if not item.file_path or not os.path.isfile(item.file_path):
+            notify(f"The file of {item.artist} - {item.track} was moved or deleted.", "warning")
+            return
+        try:
+            action(item.file_path)
+        except OSError as e:
+            notify(f"Could not open the file: {e}", "warning")
+
+    def _retry_song(self, item_id: str):
+        """Queue one failed song again. Starts right away unless other songs wait for Start Downloads.
+
+        @param item_id: Failed queue item.
+        """
+        if self.queue.retry_item(item_id) and self.worker is None and self.queue.pending_count == 1:
+            self._start_downloads()
+
+    def _remove_song(self, item_id: str):
+        """Take a song out of the queue, unless it started downloading while the menu was open. Its file stays.
+
+        @param item_id: Queue item to remove.
+        """
+        item = self.queue.get_item(item_id)
+        if item is not None and item.status != DownloadStatus.DOWNLOADING:
+            self.queue.remove_item(item_id)
 
     def use_video(self, item_id: str, video_id: str):
         """Download a failed song from the video the user picked.

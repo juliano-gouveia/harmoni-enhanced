@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-from downloader.video_match import best_match
+from downloader.video_match import EXACT, LOOSE, NORMAL, PROFILES, allowed_seconds, rank_matches
 from utils.logger import log_warning
 from utils.system import hidden_subprocess_kwargs
 from utils.ytdlp_args import build_extra_ytdlp_args
@@ -20,7 +20,9 @@ from utils.ytdlp_args import build_extra_ytdlp_args
 DEFAULT_DURATION_TOLERANCE = 15
 MAX_DOWNLOADS_REACHED = 101
 FORBIDDEN_RETRY_DELAY = 2
-WIDE_SEARCH_RESULTS = 15
+SEARCH_RESULTS = 15
+MAX_VIDEOS_TRIED = 3
+DEFAULT_LOOSE_SECONDS = 60
 
 
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -85,6 +87,27 @@ def _duration_tolerance(config: dict) -> float:
         return float(DEFAULT_DURATION_TOLERANCE)
 
 
+def match_profile(config: dict) -> str:
+    """Return the chosen matching profile, or the normal one when the config has none.
+
+    @param config: App config, read for match_profile.
+    """
+    profile = config.get("match_profile")
+    return profile if profile in PROFILES else NORMAL
+
+
+def _allowed_seconds(config: dict) -> float:
+    """Return how many seconds a video may differ from the song in the chosen profile.
+
+    @param config: App config, read for the matching settings.
+    """
+    try:
+        loose = max(0.0, float(config.get("loose_match_seconds", DEFAULT_LOOSE_SECONDS)))
+    except (TypeError, ValueError):
+        loose = float(DEFAULT_LOOSE_SECONDS)
+    return allowed_seconds(match_profile(config), _duration_tolerance(config), loose)
+
+
 def _ffmpeg_location() -> Optional[str]:
     """Return the ffmpeg path to hand to yt-dlp, or None when ffmpeg cannot be found."""
     from utils.ffmpeg import get_ffmpeg_path
@@ -100,7 +123,7 @@ RETRY_PLAYER_CLIENTS = "youtube:player_client=tv,web_safari,android"
 MIN_NODE_MAJOR = 20
 
 
-def _uses_cookies(args: list[str]) -> bool:
+def uses_cookies(args: list[str]) -> bool:
     """Return whether the extra yt-dlp args sign in with cookies.
 
     @param args: Extra yt-dlp arguments.
@@ -165,7 +188,7 @@ def resolve_extra_args(config: dict) -> list[str]:
     @param config: App config, read for ytdlp_extra_args and ffmpeg_extra_args.
     """
     args = build_extra_ytdlp_args(config)
-    if not _uses_cookies(args) or "--js-runtimes" in args:
+    if not uses_cookies(args) or "--js-runtimes" in args:
         return args
     runtime = find_js_runtime()
     if runtime is None:
@@ -194,14 +217,12 @@ def build_search_command(
     title: Optional[str] = None,
     extra_args: Optional[list[str]] = None,
 ) -> list[str]:
-    """Return the yt-dlp argv that searches YouTube for a track and saves it as audio.
+    """Return the yt-dlp argv that saves a track as audio, from its video_id or else the first search result.
 
-    A track with a video_id uses that video whatever its length, with no search.
-
-    @param track: Track dict with artist, track and optionally duration_ms and video_id.
+    @param track: Track dict with artist, track and optionally video_id.
     @param output_dir: Folder the audio file is written to.
     @param audio_format: Target audio format such as mp3 or flac.
-    @param config: App config, read for ytdlp_path, match_duration_tolerance and extra args.
+    @param config: App config, read for ytdlp_path and extra args.
     @param title: Title to search for instead of the track's own, for a retry with a simpler query.
     @param extra_args: Extra yt-dlp args to use instead of reading them from config.
     """
@@ -212,20 +233,10 @@ def build_search_command(
 
     cmd = [(config.get("ytdlp_path") or "").strip() or "yt-dlp"]
 
-    seconds = _duration_seconds(track)
     if is_video_id(track.get("video_id")):
         cmd.append(f"https://www.youtube.com/watch?v={track['video_id']}")
-    elif seconds is None:
-        cmd.append(f"ytsearch1:{query}")
     else:
-        tolerance = _duration_tolerance(config)
-        low = max(0, math.floor(seconds - tolerance))
-        high = math.ceil(seconds + tolerance)
-        cmd += [
-            f"ytsearch5:{query}",
-            "--match-filter", f"duration > {low} & duration < {high}",
-            "--max-downloads", "1",
-        ]
+        cmd.append(f"ytsearch1:{query}")
 
     cmd += ["--no-playlist", "-x", "--audio-format", audio_format, "-o", output]
 
@@ -247,7 +258,12 @@ NO_RESULTS_MESSAGE = (
     "YouTube returned no search results. Explicit or age-restricted tracks only show up when signed in. " + SIGN_IN_HINT
 )
 
-LENGTH_MISMATCH_MESSAGE = "No search result matched the track length."
+NO_MATCH_MESSAGES = {
+    EXACT: "No exact match on YouTube. Choose the video yourself, or use the Normal profile in Settings.",
+    NORMAL: "No search result matched the title and length. Choose the video yourself, or use the Loose profile in Settings.",
+    LOOSE: "Nothing similar found on YouTube. Choose the video yourself.",
+}
+UNKNOWN_LENGTH_MESSAGE = "This song's length isn't known, and the Exact profile needs it."
 
 _ERROR_PATTERNS = (
     (("http error 429", "too many requests"), "YouTube is rate limiting requests (HTTP 429). Wait a while and retry."),
@@ -256,7 +272,6 @@ _ERROR_PATTERNS = (
     (("ffmpeg not found", "ffprobe and ffmpeg not found", "ffmpeg is not installed"), "FFmpeg not found. Install FFmpeg or set its path in settings."),
     (("no supported javascript runtime",), "YouTube needs a JavaScript runtime for this download. " + NO_JS_RUNTIME_MESSAGE),
     (("requested format is not available", "only images are available"), "YouTube offered no audio for this video. Retry later, or update yt-dlp."),
-    (("does not pass filter",), LENGTH_MISMATCH_MESSAGE),
     (("no video results", "no results"), "No YouTube results for this track."),
 )
 
@@ -411,33 +426,30 @@ def _run_ytdlp(
     return lines, None
 
 
-def _find_by_name(
-    track: dict,
+def _search(
+    artist: str,
     title: str,
     config: dict,
     extra_args: list[str],
     popen_hook: Optional[Callable],
     cancel_check: Optional[Callable[[], bool]],
-) -> Optional[str]:
-    """Look further down the search results and return the id of the video whose names match the song, or None.
+) -> tuple[list[dict], Optional[DownloadResult]]:
+    """Search YouTube and return the videos it lists, and a failed result when the search did not work.
 
-    @param track: Track dict with artist, track and duration_ms.
+    @param artist: Artist name.
     @param title: Song title to search for.
-    @param config: App config, read for ytdlp_path and match_duration_tolerance.
+    @param config: App config, read for ytdlp_path.
     @param extra_args: Extra yt-dlp args.
     @param popen_hook: Called with the Popen right after it starts, so a caller can kill it.
     @param cancel_check: Polled while yt-dlp runs, a true result terminates the process.
     """
-    seconds = _duration_seconds(track)
-    if seconds is None:
-        return None
     cmd = [
         (config.get("ytdlp_path") or "").strip() or "yt-dlp",
-        f"ytsearch{WIDE_SEARCH_RESULTS}:{_track_names(track)[0]} - {title}",
+        f"ytsearch{SEARCH_RESULTS}:{artist} - {title}",
         *extra_args,
         "--flat-playlist", "--print", "%(.{id,title,channel,uploader,duration})j",
     ]
-    lines, _ = _run_ytdlp(cmd, popen_hook, cancel_check, None)
+    lines, failed = _run_ytdlp(cmd, popen_hook, cancel_check, None)
     videos = []
     for line in lines:
         try:
@@ -446,14 +458,55 @@ def _find_by_name(
             continue  # a warning
         if isinstance(video, dict) and is_video_id(video.get("id")):
             videos.append(video)
-    return best_match(track, title, videos, seconds, _duration_tolerance(config))
+    return videos, None if videos else failed
+
+
+def _find_videos(
+    track: dict,
+    config: dict,
+    extra_args: list[str],
+    popen_hook: Optional[Callable],
+    cancel_check: Optional[Callable[[], bool]],
+) -> tuple[list[str], Optional[DownloadResult]]:
+    """Return the ids of the videos that match a song, the best one first, or a failed result when there is none.
+
+    @param track: Track dict with artist, track and duration_ms.
+    @param config: App config, read for ytdlp_path and the matching settings.
+    @param extra_args: Extra yt-dlp args.
+    @param popen_hook: Called with the Popen right after it starts, so a caller can kill it.
+    @param cancel_check: Polled while yt-dlp runs, a true result terminates the process.
+    """
+    artist, title = _track_names(track)
+    profile, seconds, allowed = match_profile(config), _duration_seconds(track), _allowed_seconds(config)
+    if seconds is None:
+        return [], DownloadResult(False, None, UNKNOWN_LENGTH_MESSAGE)
+    simple = _simplified_title(title)
+    titles = [title] + ([simple] if simple and simple != title and profile != EXACT else [])
+
+    any_video, first_failure = False, None
+    # YouTube hides every result for some short searches it finds suggestive, and a longer query brings them back.
+    for query in [*titles, f"{simple or title} official audio"]:
+        if any_video and query not in titles:
+            break
+        videos, failed = _search(artist, query, config, extra_args, popen_hook, cancel_check)
+        if failed:
+            if failed.error.startswith(FINAL_ERRORS):
+                return [], failed
+            first_failure = first_failure or failed
+        any_video = any_video or bool(videos)
+        for wanted in titles:
+            found = rank_matches(track, wanted, videos, seconds, allowed, profile)
+            if found:
+                return found[:MAX_VIDEOS_TRIED], None
+    if any_video:
+        return [], DownloadResult(False, None, NO_MATCH_MESSAGES[profile])
+    return [], first_failure or DownloadResult(False, None, NO_RESULTS_MESSAGE)
 
 
 def _run_once(
     cmd: list[str],
     output_dir: str,
     base_filename: str,
-    tolerance: float,
     popen_hook: Optional[Callable],
     cancel_check: Optional[Callable[[], bool]],
     output_hook: Optional[Callable[[str], None]],
@@ -463,7 +516,6 @@ def _run_once(
     @param cmd: The yt-dlp argv.
     @param output_dir: Folder the audio file is written to.
     @param base_filename: "Artist - Track" file stem to look for afterwards.
-    @param tolerance: Duration tolerance used in the search, for the error message.
     @param popen_hook: Called with the Popen right after it starts, so a caller can kill it.
     @param cancel_check: Polled while yt-dlp runs, a true result terminates the process.
     @param output_hook: Called with each output line as it arrives.
@@ -479,21 +531,11 @@ def _run_once(
         return DownloadResult(True, path, None)
 
     explained = describe_ytdlp_error(lines, "")
-    if explained and "does not pass filter" not in explained:
+    if explained:
         return DownloadResult(False, None, explained)
-    if any("does not pass filter" in line.lower() for line in lines):
-        return DownloadResult(False, None, f"No search result within {tolerance:g}s of the track length.")
     if not any(line.startswith("[youtube] ") and "Extracting URL" not in line for line in lines):
         return DownloadResult(False, None, NO_RESULTS_MESSAGE)
     return DownloadResult(False, None, "yt-dlp finished but no audio file was found.")
-
-
-def _is_length_mismatch(error: Optional[str]) -> bool:
-    """Return whether a search failed because every result had the wrong length.
-
-    @param error: Error of a DownloadResult.
-    """
-    return bool(error) and error.startswith(("No search result within", LENGTH_MISMATCH_MESSAGE))
 
 
 def run_download(
@@ -506,7 +548,9 @@ def run_download(
     cancel_check: Optional[Callable[[], bool]] = None,
     output_hook: Optional[Callable[[str], None]] = None,
 ) -> DownloadResult:
-    """Search YouTube for one track and download it, retrying with other YouTube clients and then a simpler query.
+    """Find one track on YouTube with the chosen matching profile and download it.
+
+    A track with a video_id uses that video. One of unknown length uses the first search result.
 
     @param track: Track dict with artist, track and optionally duration_ms.
     @param output_dir: Folder the audio file is written to.
@@ -519,52 +563,44 @@ def run_download(
     config = config or {}
     artist, title = _track_names(track)
     base_filename = get_base_filename(artist, title)
-    tolerance = _duration_tolerance(config)
     extra = resolve_extra_args(config)
-
     attempts = [extra]
     if "--extractor-args" not in extra:
         attempts.append(extra + ["--extractor-args", RETRY_PLAYER_CLIENTS])
-    simple = _simplified_title(title)
-    chosen = is_video_id(track.get("video_id"))
-    titles = [None] + ([simple] if simple and simple != title and not chosen else [])
 
-    result = DownloadResult(False, None, "yt-dlp finished but no audio file was found.")
+    def download(video: dict, args: list[str], search_title: Optional[str] = None) -> DownloadResult:
+        cmd = build_search_command(video, output_dir, audio_format, config, title=search_title, extra_args=args)
+        result = _run_once(cmd, output_dir, base_filename, popen_hook, cancel_check, output_hook)
+        # YouTube rejects some download links at random, and running again gets a fresh link.
+        if "HTTP Error 403" in (result.error or "") and not (cancel_check and cancel_check()):
+            time.sleep(FORBIDDEN_RETRY_DELAY)
+            result = _run_once(cmd, output_dir, base_filename, popen_hook, cancel_check, output_hook)
+        return result
+
+    search_titles = [None]
+    if is_video_id(track.get("video_id")):
+        videos = [track]
+    elif _duration_seconds(track) is None and match_profile(config) != EXACT:
+        videos = [track]
+        simple = _simplified_title(title)
+        if simple and simple != title:
+            search_titles.append(simple)
+        search_titles.append(f"{simple or title} official audio")
+    else:
+        found, failed = _find_videos(track, config, extra, popen_hook, cancel_check)
+        if failed:
+            return failed
+        videos = [{**track, "video_id": video_id} for video_id in found]
+
     first_error = None
-    matched = False
-    for search_title in titles:
-        for args in attempts:
-            cmd = build_search_command(track, output_dir, audio_format, config, title=search_title, extra_args=args)
-            result = _run_once(cmd, output_dir, base_filename, tolerance, popen_hook, cancel_check, output_hook)
-            # YouTube rejects some download links at random, and running again gets a fresh link.
-            if "HTTP Error 403" in (result.error or "") and not (cancel_check and cancel_check()):
-                time.sleep(FORBIDDEN_RETRY_DELAY)
-                result = _run_once(cmd, output_dir, base_filename, tolerance, popen_hook, cancel_check, output_hook)
-            if result.success or result.error.startswith(FINAL_ERRORS):
-                return result
-            first_error = first_error or result.error
-            if not chosen and not matched and _is_length_mismatch(result.error):
-                video_id = _find_by_name(track, search_title or title, config, extra, popen_hook, cancel_check)
-                if video_id:
-                    # From here on every attempt downloads this video instead of searching
-                    matched = True
-                    track = {**track, "video_id": video_id}
-                    cmd = build_search_command(track, output_dir, audio_format, config, extra_args=args)
-                    result = _run_once(cmd, output_dir, base_filename, tolerance, popen_hook, cancel_check, output_hook)
-                    if result.success or result.error.startswith(FINAL_ERRORS):
-                        return result
-                    first_error = result.error
-                else:
-                    break  # another YouTube client gets the same results
-        if matched:
-            break
-
-    # YouTube hides every result for some short searches it finds suggestive, and a longer query brings them back.
-    if first_error == NO_RESULTS_MESSAGE and not chosen:
-        cmd = build_search_command(
-            track, output_dir, audio_format, config, title=f"{simple or title} official audio", extra_args=extra
-        )
-        result = _run_once(cmd, output_dir, base_filename, tolerance, popen_hook, cancel_check, output_hook)
-        if result.success or result.error == "Cancelled":
-            return result
-    return DownloadResult(False, None, first_error or result.error)
+    for video in videos:
+        for search_title in search_titles:
+            # The last title is only for searches that YouTube hides
+            if len(search_titles) > 1 and search_title is search_titles[-1] and first_error != NO_RESULTS_MESSAGE:
+                break
+            for args in attempts:
+                result = download(video, args, search_title)
+                if result.success or result.error.startswith(FINAL_ERRORS):
+                    return result
+                first_error = first_error or result.error
+    return DownloadResult(False, None, first_error)

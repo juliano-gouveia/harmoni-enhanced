@@ -12,7 +12,7 @@ Built for downloading very large libraries, such as filling an iPod with thousan
 
 | | Original | Enhanced |
 |---|---|---|
-| **Songs at once** | 1 | 1 to 8, with live progress for each |
+| **Songs at once** | 1 | As many as you want, with live progress for each and a warning before YouTube blocks you |
 | **Closing the app** | The queue is lost | The queue is saved and carries on where it stopped |
 | **When a song can't be found** | Retry only | Pick the right YouTube video inside the app |
 | **Finding songs in the queue** | Scroll | Search, or show only failed, waiting or finished songs |
@@ -29,7 +29,8 @@ It also retries downloads YouTube refuses with a 403 error, finds songs uploaded
 - **Desktop GUI** - Modern graphical interface with drag-and-drop Exportify support
 - **Spotify Integration** - Download from your playlists and liked songs via OAuth
 - **YouTube Downloads** - Download from links or search by artist/song
-- **Parallel Downloads** - Download up to 8 songs at once, with live progress
+- **Parallel Downloads** - Download as many songs at once as you want, with live progress and a warning when YouTube may block you
+- **Matching Profiles** - Exact, Normal or Loose matching of the title, artist and length
 - **Queue That Survives a Restart** - Close the app and carry on later, even with thousands of songs
 - **Pick the Video Yourself** - When a song fails, choose the right YouTube video inside the app
 - **Queue Filters** - Show only failed, waiting or finished songs, pick which playlists to show, or search the queue

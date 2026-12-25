@@ -6,6 +6,8 @@
   "save_by_source_folder": false,
   "parallel_downloads": 4,
   "memory_limit_gb": 2,
+  "match_profile": "normal",
+  "loose_match_seconds": 60,
   "video_picker_auto_next": false,
   "audio_format": "mp3",
   "sleep_between": 5,

@@ -21,7 +21,7 @@ TRACK = {"artist": "A", "track": "B (Live)", "duration_ms": 200000, "video_id": 
 
 
 class TestChosenVideoDownload(unittest.TestCase):
-    def test_command_uses_the_video_without_search_or_length_filter(self):
+    def test_command_uses_the_video_without_search(self):
         cmd = build_search_command(TRACK, "out", "mp3", {})
         self.assertIn(f"https://www.youtube.com/watch?v={VIDEO}", cmd)
         self.assertNotIn("--match-filter", cmd)
@@ -30,7 +30,7 @@ class TestChosenVideoDownload(unittest.TestCase):
     def test_bad_video_id_falls_back_to_search(self):
         for bad in ("--exec=calc", "", None, 5):
             cmd = build_search_command(dict(TRACK, video_id=bad), "out", "mp3", {})
-            self.assertTrue([a for a in cmd if a.startswith("ytsearch5:")], bad)
+            self.assertTrue([a for a in cmd if a.startswith("ytsearch1:")], bad)
 
     def test_failure_never_searches_for_something_else(self):
         failed = DownloadResult(False, None, NO_RESULTS_MESSAGE)

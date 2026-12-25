@@ -21,7 +21,8 @@ STARTING_SECONDS = 4
 _PERCENT = re.compile(r"\[download\]\s+(\d+)(?:\.\d+)?%")
 # The rest of the bar is left for converting and tagging
 DOWNLOAD_SHARE = 0.9
-MAX_PARALLEL_DOWNLOADS = 8
+MAX_PARALLEL_DOWNLOADS = 100
+UNLIMITED_DOWNLOADS = 1000  # what no limit means in practice, since memory runs out long before
 
 _UNSAFE_FOLDER_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _WINDOWS_RESERVED = {
@@ -64,7 +65,7 @@ def item_output_dir(base_dir: str, item: QueueItem, save_by_source: bool) -> str
 
 
 def parallel_downloads(config: dict) -> int:
-    """Return how many songs to download at once, kept between 1 and MAX_PARALLEL_DOWNLOADS.
+    """Return how many songs to download at once. 0 in the config means no limit.
 
     @param config: App config, read for parallel_downloads.
     """
@@ -72,7 +73,7 @@ def parallel_downloads(config: dict) -> int:
         count = int(config.get("parallel_downloads", DEFAULT_PARALLEL_DOWNLOADS))
     except (TypeError, ValueError):
         count = DEFAULT_PARALLEL_DOWNLOADS
-    return max(1, min(count, MAX_PARALLEL_DOWNLOADS))
+    return max(1, min(count, MAX_PARALLEL_DOWNLOADS)) if count else UNLIMITED_DOWNLOADS
 
 
 def has_title_tag(path: str) -> bool:
@@ -161,7 +162,7 @@ class DownloadWorker(QThread):
         # Pool threads only download. Queue changes and signals all stay on this thread.
         active: dict[Future, QueueItem] = {}
         started: dict[Future, float] = {}
-        with ThreadPoolExecutor(max_workers=MAX_PARALLEL_DOWNLOADS) as pool:
+        with ThreadPoolExecutor(max_workers=UNLIMITED_DOWNLOADS) as pool:
             while True:
                 if not self._cancelled and not self._paused and not self.stop_reason:
                     while len(active) < parallel_downloads(self.config) and self._has_memory(started.values()):

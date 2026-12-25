@@ -288,6 +288,18 @@ class DownloadQueue(QObject):
         """Check if there are pending items."""
         return self.pending_count > 0
 
+    def retry_item(self, item_id: str) -> bool:
+        """Reset one failed or cancelled item to pending, and return whether it was one.
+
+        @param item_id: Item to queue again.
+        """
+        item = self.get_item(item_id)
+        if item is None or item.status not in (DownloadStatus.FAILED, DownloadStatus.CANCELLED):
+            return False
+        item.error_message = None
+        self.update_item_status(item_id, DownloadStatus.PENDING, progress=0)
+        return True
+
     def retry_failed(self):
         """Reset all failed and cancelled items to pending."""
         for item in self._items:

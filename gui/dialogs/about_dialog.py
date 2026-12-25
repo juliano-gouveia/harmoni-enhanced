@@ -5,13 +5,15 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 
+from version import __version__
+
 
 class AboutDialog(QDialog):
     """About dialog with version info and credits."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("About HARMONI")
+        self.setWindowTitle("About HARMONI Enhanced")
         self.setFixedSize(400, 300)
         self.setModal(True)
 
@@ -24,7 +26,7 @@ class AboutDialog(QDialog):
         layout.setContentsMargins(30, 30, 30, 30)
 
         # Title
-        title = QLabel("HARMONI")
+        title = QLabel("HARMONI Enhanced")
         title.setObjectName("title")
         title.setAlignment(Qt.AlignCenter)
         layout.addWidget(title)
@@ -36,7 +38,7 @@ class AboutDialog(QDialog):
         layout.addWidget(subtitle)
 
         # Version
-        version = QLabel("Version 1.0.0")
+        version = QLabel(f"Version {__version__}")
         version.setAlignment(Qt.AlignCenter)
         layout.addWidget(version)
 
