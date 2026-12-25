@@ -45,6 +45,7 @@ DEFAULT_CONFIG = {
     "parallel_downloads": 4,
     "memory_limit_gb": 2,
     "video_picker_auto_next": False,
+    "queue_column_widths": [],
 
     # Sync behavior
     "sync_write_tracks_json": True,
@@ -155,6 +156,7 @@ CONFIG_SCHEMA = {
     "parallel_downloads": {"type": int, "required": False, "min": 1, "max": 8},
     "memory_limit_gb": {"type": int, "required": False, "min": 0, "max": 64},
     "video_picker_auto_next": {"type": bool, "required": False},
+    "queue_column_widths": {"type": list, "required": False, "element_type": int},
 
     "sync_write_tracks_json": {"type": bool, "required": False},
     "auto_sync_enabled": {"type": bool, "required": False},

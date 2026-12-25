@@ -9,6 +9,8 @@ All notable changes to this project will be documented in this file.
 - **Saved queue**: The download queue is kept on disk and restored when the app opens. Songs cut off by closing the app are downloaded again.
 - **Choose Video**: A failed song can be matched by hand on YouTube inside the app. Remove Song and "Go to next automatically" help with going through many failures.
 - **Queue filters**: Show songs by status, or filter by artist, track or source.
+- **Source dropdown**: Choose which playlists the queue shows from a checklist with the number of songs in each.
+- **Resizable columns**: Drag the column borders in the queue, as in a spreadsheet. The widths are remembered.
 - **Source folders**: "Save in source folders" puts each playlist in its own folder. A song that is in several playlists is downloaded once and copied to the others.
 - **Full metadata**: Downloads get album, album artist, track number, year, genre, ISRC, label and cover art where Spotify or the CSV provides them.
 - **Better song matching**: when no video in the first search results has the right length, HARMONI looks at more results and compares the title, the channel and the length. This finds songs uploaded under just their title on the artist's own channel, and allows 5 seconds more difference in length.

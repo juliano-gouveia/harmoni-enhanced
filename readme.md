@@ -32,7 +32,7 @@ It also retries downloads YouTube refuses with a 403 error, finds songs uploaded
 - **Parallel Downloads** - Download up to 8 songs at once, with live progress
 - **Queue That Survives a Restart** - Close the app and carry on later, even with thousands of songs
 - **Pick the Video Yourself** - When a song fails, choose the right YouTube video inside the app
-- **Queue Filters** - Show only failed, waiting or finished songs, or search the queue
+- **Queue Filters** - Show only failed, waiting or finished songs, pick which playlists to show, or search the queue
 - **A Folder per Playlist** - Optionally save each source to its own folder. Songs in several playlists are downloaded once and copied
 - **Exportify Support** - Import playlists from CSV exports (easiest method!)
 - **Full Metadata** - Artist, album, cover art, track number, year, genre and more, written so music players such as iPods can read them

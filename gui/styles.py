@@ -4,6 +4,7 @@ import os
 
 _ICONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "icons").replace("\\", "/")
 CHECK_ICON = f"{_ICONS}/check.png"
+CHEVRON_ICON = f"{_ICONS}/chevron_down.png"
 
 # Color palette. The blues come from the app icon, on dark surfaces that get lighter the closer they are.
 COLORS = {
@@ -345,6 +346,35 @@ QHeaderView::section {{
     font-size: 12px;
 }}
 
+/* Lines between the columns show where to drag */
+QTableWidget#queueTable QHeaderView::section {{
+    border-right: 1px solid {COLORS["border"]};
+}}
+
+QPushButton#dropdown {{
+    background-color: {COLORS["input_bg"]};
+    border: 1px solid {COLORS["border"]};
+    border-radius: 9px;
+    color: {COLORS["text"]};
+    font-weight: normal;
+    padding: 8px 34px 8px 12px;
+    min-height: 20px;
+    text-align: left;
+}}
+
+QPushButton#dropdown:hover {{
+    border-color: {COLORS["border_light"]};
+}}
+
+QPushButton#dropdown:disabled {{
+    color: {COLORS["text_disabled"]};
+}}
+
+QFrame#dropdownPopup {{
+    background-color: {COLORS["background_light"]};
+    border: 1px solid {COLORS["border_light"]};
+}}
+
 /* ===================== SCROLL BARS ===================== */
 QScrollBar:vertical {{
     background-color: transparent;
@@ -470,7 +500,7 @@ QCheckBox {{
     spacing: 10px;
 }}
 
-QCheckBox::indicator, QTableWidget::indicator {{
+QCheckBox::indicator, QTableWidget::indicator, QListWidget::indicator {{
     width: 18px;
     height: 18px;
     border-radius: 6px;
@@ -478,7 +508,7 @@ QCheckBox::indicator, QTableWidget::indicator {{
     background-color: {COLORS["background"]};
 }}
 
-QCheckBox::indicator:checked, QTableWidget::indicator:checked {{
+QCheckBox::indicator:checked, QTableWidget::indicator:checked, QListWidget::indicator:checked {{
     background-color: {COLORS["accent"]};
     border-color: {COLORS["accent"]};
     image: url("{CHECK_ICON}");

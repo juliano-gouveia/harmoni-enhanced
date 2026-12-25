@@ -11,7 +11,9 @@ from PySide6.QtGui import QColor
 
 from gui.notices import notify
 from gui.resources.glyphs import glyph_icon
+from gui.source_filter import SourceFilter
 from gui.styles import COLORS
+from gui.table_columns import ResizableColumns
 from gui.widgets import (
     FILE_ROLE, CenteredWidgetDelegate, CoverLoader, HintTable, SongDelegate, StatusDelegate, WaveProgress, icon_button
 )
@@ -163,8 +165,9 @@ class DownloadsView(QWidget):
         options = QHBoxLayout()
         options.setSpacing(10)
         self.text_filter = QLineEdit()
-        self.text_filter.setPlaceholderText("Search artist, song or source")
+        self.text_filter.setPlaceholderText("Search the queue")
         self.text_filter.addAction(glyph_icon("search", COLORS["text_muted"]), QLineEdit.LeadingPosition)
+        self.text_filter.setToolTip("Search by artist, song or source")
         self.text_filter.setClearButtonEnabled(True)
         self.text_filter.textChanged.connect(self._apply_filters)
         options.addWidget(self.text_filter, 1)
@@ -173,6 +176,9 @@ class DownloadsView(QWidget):
             self.status_filter.addItem(label, status)
         self.status_filter.currentIndexChanged.connect(self._apply_filters)
         options.addWidget(self.status_filter)
+        self.source_filter = SourceFilter()
+        self.source_filter.changed.connect(self._apply_filters)
+        options.addWidget(self.source_filter)
         options.addSpacing(10)
 
         self.save_by_source_check = QCheckBox("Save in source folders")
@@ -206,15 +212,12 @@ class DownloadsView(QWidget):
         header_view.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header_view.setHighlightSections(False)
         # Fixed widths, since fitting them to their contents re-measures the rows on every update
-        header_view.setSectionResizeMode(1, QHeaderView.Stretch)
-        header_view.setSectionResizeMode(2, QHeaderView.Interactive)
-        self.table.setColumnWidth(2, 140)
-        header_view.setSectionResizeMode(3, QHeaderView.Fixed)
-        self.table.setColumnWidth(3, 120)
-        header_view.setSectionResizeMode(4, QHeaderView.Interactive)
-        self.table.setColumnWidth(4, 200)
-        header_view.setSectionResizeMode(5, QHeaderView.Fixed)
-        self.table.setColumnWidth(5, 132)
+        self.table.setObjectName("queueTable")
+        self.table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.columns = ResizableColumns(
+            self.table, {1: 340, 2: 140, 3: 120, 4: 200, 5: 132}, 1, self.config.get("queue_column_widths")
+        )
+        self.columns.changed.connect(lambda widths: self._save_option("queue_column_widths", widths))
 
         self.covers = CoverLoader(self)
         self.covers.changed.connect(self.table.viewport().update)
@@ -261,7 +264,12 @@ class DownloadsView(QWidget):
         finally:
             self.table.model().blockSignals(False)
             self.table.setUpdatesEnabled(True)
+        self._update_sources()
         self._update_overall_progress()
+
+    def _update_sources(self):
+        """Count the songs of each source again."""
+        self.source_filter.set_sources(item.playlist for item in self.queue.items)
 
     def _fill_row(self, row: int, item):
         """Show a queue item in an empty table row.
@@ -288,6 +296,8 @@ class DownloadsView(QWidget):
 
         @param item: QueueItem to check.
         """
+        if not self.source_filter.shows(item.playlist):
+            return False
         status = self.status_filter.currentData()
         if status is not None and item.status != status:
             return False
@@ -400,6 +410,7 @@ class DownloadsView(QWidget):
         if row >= 0:
             self.table.removeRow(row)
         self._first_cells.pop(item_id, None)
+        self._update_sources()
         self._update_overall_progress()
 
     def _update_stats(self, pending: int):

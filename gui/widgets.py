@@ -6,7 +6,7 @@ from collections import OrderedDict
 from typing import Optional
 
 from PySide6.QtCore import QObject, QRect, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QLinearGradient, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QListWidget, QProgressBar, QPushButton, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget
 )
@@ -259,6 +259,20 @@ class SongDelegate(QStyledItemDelegate):
         """
         super().__init__(parent)
         self.covers = covers
+
+    def sizeHint(self, option, index):
+        """Return the size that fits the cover and both lines, for a double click on the column border.
+
+        @param option: Style option of the cell.
+        @param index: Model index of the cell.
+        """
+        option = QStyleOptionViewItem(option)
+        self.initStyleOption(option, index)
+        font = QFont(option.font)
+        font.setWeight(QFont.DemiBold)
+        artist = index.sibling(index.row(), 0).data() or ""
+        text = max(QFontMetrics(font).horizontalAdvance(index.data() or ""), option.fontMetrics.horizontalAdvance(artist))
+        return QSize(COVER_SIZE + 36 + text, COVER_SIZE + 20)
 
     def paint(self, painter, option, index):
         """Draw one song.
