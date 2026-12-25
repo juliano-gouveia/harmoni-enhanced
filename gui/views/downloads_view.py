@@ -3,7 +3,7 @@
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTableWidget, QTableWidgetItem,
-    QHeaderView, QProgressBar, QMessageBox,
+    QHeaderView, QProgressBar, QMessageBox, QCheckBox,
     QAbstractItemView, QFrame, QSpacerItem, QSizePolicy
 )
 from PySide6.QtCore import Qt, Signal
@@ -104,14 +104,17 @@ class DownloadsView(QWidget):
         # Control bar
         controls = QFrame()
         controls.setObjectName("card")
-        controls_layout = QHBoxLayout(controls)
-        controls_layout.setContentsMargins(16, 12, 16, 12)
+        controls_card_layout = QVBoxLayout(controls)
+        controls_card_layout.setContentsMargins(16, 12, 16, 12)
+        controls_card_layout.setSpacing(12)
+        controls_layout = QHBoxLayout()
         controls_layout.setSpacing(12)
 
         # Primary actions
         self.start_btn = QPushButton("Start Downloads")
         self.start_btn.clicked.connect(self._start_downloads)
         controls_layout.addWidget(self.start_btn)
+        controls_card_layout.addLayout(controls_layout)
 
         self.pause_btn = QPushButton("Pause")
         self.pause_btn.setObjectName("secondary")
@@ -124,6 +127,15 @@ class DownloadsView(QWidget):
         self.cancel_btn.clicked.connect(self._cancel_downloads)
         self.cancel_btn.setEnabled(False)
         controls_layout.addWidget(self.cancel_btn)
+
+        self.save_by_source_check = QCheckBox("Save in source folders")
+        self.save_by_source_check.setChecked(bool(self.config.get("save_by_source_folder", False)))
+        self.save_by_source_check.setToolTip(
+            "When checked, tracks from different sources go in their own folders "
+            "(for example music/Rap and music/Pop). Tracks with no source stay in the music folder."
+        )
+        self.save_by_source_check.toggled.connect(self._on_save_by_source_toggled)
+        controls_card_layout.addWidget(self.save_by_source_check, 0, Qt.AlignLeft)
 
         self.waiting_label = QLabel()
         self.waiting_label.setObjectName("accent")
@@ -343,6 +355,28 @@ class DownloadsView(QWidget):
             )
         elif success > 0:
             notify(f"Downloaded {success} tracks.", "success")
+
+    def showEvent(self, event):
+        """Match the checkbox to the config, which Settings can reset while this page is hidden.
+
+        @param event: The Qt show event.
+        """
+        self.save_by_source_check.blockSignals(True)
+        self.save_by_source_check.setChecked(bool(self.config.get("save_by_source_folder", False)))
+        self.save_by_source_check.blockSignals(False)
+        super().showEvent(event)
+
+    def _on_save_by_source_toggled(self, checked: bool):
+        """Remember whether downloads should land in a folder named after each source.
+
+        @param checked: Checkbox state.
+        """
+        self.config["save_by_source_folder"] = bool(checked)
+        try:
+            from config import save_config
+            save_config(self.config)
+        except Exception:
+            pass
 
     def _start_downloads(self):
         if self.worker is not None:

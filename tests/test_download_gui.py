@@ -22,8 +22,8 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from downloader.ytdlp_command import DownloadResult
 from gui.views.downloads_view import DownloadsView
-from gui.workers.download_queue import DownloadQueue, DownloadStatus
-from gui.workers.download_worker import DownloadWorker
+from gui.workers.download_queue import DownloadQueue, DownloadStatus, QueueItem
+from gui.workers.download_worker import DownloadWorker, item_output_dir, sanitize_source_folder
 
 APP = QApplication.instance() or QApplication([])
 
@@ -120,6 +120,26 @@ class TestDownloadQueue(unittest.TestCase):
         self.assertEqual(queue.pending_count, 2)
 
 
+class TestSourceFolders(unittest.TestCase):
+    def test_sanitize_replaces_reserved_characters(self):
+        self.assertEqual(sanitize_source_folder("Rap / Hip-Hop"), "Rap - Hip-Hop")
+        self.assertEqual(sanitize_source_folder("Pop:Hits"), "Pop-Hits")
+        self.assertIsNone(sanitize_source_folder("   "))
+        self.assertIsNone(sanitize_source_folder("..."))
+        self.assertEqual(sanitize_source_folder("CON"), "_CON")
+        self.assertEqual(sanitize_source_folder("a" * 119 + " bcd"), "a" * 119)
+
+    def test_item_output_dir_splits_by_playlist_when_enabled(self):
+        rap = QueueItem(id="1", artist="A", track="T", playlist="Rap")
+        pop = QueueItem(id="2", artist="B", track="U", playlist="Pop")
+        none = QueueItem(id="3", artist="C", track="V", playlist=None)
+        base = os.path.join("music")
+        self.assertEqual(item_output_dir(base, rap, True), os.path.join("music", "Rap"))
+        self.assertEqual(item_output_dir(base, pop, True), os.path.join("music", "Pop"))
+        self.assertEqual(item_output_dir(base, none, True), "music")
+        self.assertEqual(item_output_dir(base, rap, False), "music")
+
+
 class TestDownloadWorker(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -209,6 +229,30 @@ class TestDownloadWorker(unittest.TestCase):
 
         self.assertEqual(received, [(0, 1)])
         self.assertEqual(item.status, DownloadStatus.FAILED)
+
+    def test_save_by_source_folder_passes_playlist_subdir_to_yt_dlp(self):
+        self.config["save_by_source_folder"] = True
+        queue = DownloadQueue()
+        rap = queue.add_track("Artist A", "Song One", playlist="Rap")
+        pop = queue.add_track("Artist B", "Song Two", playlist="Pop")
+        worker = DownloadWorker(queue, self.config)
+        dirs = []
+
+        def fake_run(track, output_dir, audio_format, config, **kwargs):
+            dirs.append((track["track"], output_dir))
+            return SUCCESS
+
+        with mock.patch(RUN_DOWNLOAD, side_effect=fake_run):
+            worker.run()
+
+        self.assertEqual(rap.status, DownloadStatus.COMPLETED)
+        self.assertEqual(pop.status, DownloadStatus.COMPLETED)
+        self.assertEqual(dirs, [
+            ("Song One", os.path.join(self.tmp.name, "Rap")),
+            ("Song Two", os.path.join(self.tmp.name, "Pop")),
+        ])
+        self.assertTrue(os.path.isdir(os.path.join(self.tmp.name, "Rap")))
+        self.assertTrue(os.path.isdir(os.path.join(self.tmp.name, "Pop")))
 
 
 class TestDownloadsView(unittest.TestCase):
@@ -346,6 +390,23 @@ class TestDownloadsView(unittest.TestCase):
         self.assertEqual(self.queue.items, [])
         self.assertEqual(self.view.table.rowCount(), 0)
         self.assertTrue(self.view.start_btn.isEnabled())
+
+    def test_save_by_source_checkbox_follows_config_when_shown(self):
+        with mock.patch("config.save_config"):
+            self.view.save_by_source_check.setChecked(True)
+        self.config["save_by_source_folder"] = False
+        self.view.show()
+        self.addCleanup(self.view.hide)
+        self.assertFalse(self.view.save_by_source_check.isChecked())
+
+    def test_save_by_source_checkbox_updates_config(self):
+        self.assertFalse(self.view.save_by_source_check.isChecked())
+        with mock.patch("config.save_config"):
+            self.view.save_by_source_check.setChecked(True)
+        self.assertTrue(self.config["save_by_source_folder"])
+        with mock.patch("config.save_config"):
+            self.view.save_by_source_check.setChecked(False)
+        self.assertFalse(self.config["save_by_source_folder"])
 
 
 if __name__ == "__main__":

@@ -41,6 +41,7 @@ DEFAULT_CONFIG = {
     "ytdlp_extra_args": "",
     "ffmpeg_extra_args": "",
     "match_duration_tolerance": 15,
+    "save_by_source_folder": False,
 
     # Sync behavior
     "sync_write_tracks_json": True,
@@ -147,6 +148,7 @@ CONFIG_SCHEMA = {
     "ytdlp_extra_args": {"type": str, "required": False},
     "ffmpeg_extra_args": {"type": str, "required": False},
     "match_duration_tolerance": {"type": (int, float), "required": False, "min": 0, "max": 120},
+    "save_by_source_folder": {"type": bool, "required": False},
 
     "sync_write_tracks_json": {"type": bool, "required": False},
     "auto_sync_enabled": {"type": bool, "required": False},

@@ -44,6 +44,7 @@ All settings are stored in `config.json` at the project root.
 | `tracks_file` | string | `"data/tracks.json"` | Path to tracks JSON file |
 | `playlists_file` | string | `"data/playlists.json"` | Path to playlists JSON file |
 | `output_dir` | string | `"music"` | Directory for downloaded music |
+| `save_by_source_folder` | bool | `false` | GUI: save each track under a folder named after its source (playlist) |
 | `exportify_watch_folder` | string | `"data/exportify"` | Folder for Exportify CSV files |
 
 ### Download Settings

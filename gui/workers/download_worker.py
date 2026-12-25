@@ -1,6 +1,7 @@
 """Download worker thread for GUI."""
 
 import os
+import re
 from typing import Optional
 
 from PySide6.QtCore import QThread, Signal
@@ -9,6 +10,45 @@ from downloader.ytdlp_command import run_download
 from gui.workers.download_queue import DownloadQueue, DownloadStatus, QueueItem
 from utils import log_error, log_info, log_warning
 from utils.track_checker import find_existing_track
+
+_UNSAFE_FOLDER_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WINDOWS_RESERVED = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+
+
+def sanitize_source_folder(name: Optional[str]) -> Optional[str]:
+    """Return a filesystem-safe folder name for a download source, or None if none.
+
+    @param name: Playlist or other source label from the queue.
+    """
+    cleaned = _UNSAFE_FOLDER_CHARS.sub("-", (name or "").strip()).strip(" .")
+    if not cleaned or cleaned in {".", ".."}:
+        return None
+    stem = cleaned.split(".")[0].upper()
+    if stem in _WINDOWS_RESERVED:
+        cleaned = f"_{cleaned}"
+    return cleaned[:120].rstrip(" .")
+
+
+def item_output_dir(base_dir: str, item: QueueItem, save_by_source: bool) -> str:
+    """Return the folder a queue item should download into.
+
+    When save_by_source is on and the item has a source (playlist) name, files
+    go in a subfolder of that name under base_dir. Otherwise they go in base_dir.
+
+    @param base_dir: Configured music output directory.
+    @param item: Queue item being downloaded.
+    @param save_by_source: Whether to split files by source folder.
+    """
+    if not save_by_source:
+        return base_dir
+    folder = sanitize_source_folder(item.playlist)
+    if not folder:
+        return base_dir
+    return os.path.join(base_dir, folder)
 
 
 class DownloadWorker(QThread):
@@ -130,7 +170,11 @@ class DownloadWorker(QThread):
                 base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
             output_dir = os.path.join(base_dir, output_dir)
 
-        # Ensure output directory exists
+        output_dir = item_output_dir(
+            output_dir,
+            item,
+            bool(self.config.get("save_by_source_folder", False)),
+        )
         os.makedirs(output_dir, exist_ok=True)
 
         track_data = self._track_data(item)

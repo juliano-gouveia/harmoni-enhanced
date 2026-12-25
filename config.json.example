@@ -3,6 +3,7 @@
   "playlists_file": "data/playlists.json",
 
   "output_dir": "music",
+  "save_by_source_folder": false,
   "audio_format": "mp3",
   "sleep_between": 5,
   "average_download_time": 20,
