@@ -8,8 +8,10 @@ HARMONI is available as a standalone executable that requires no Python installa
 
 1. Go to the [Releases page](https://github.com/juliano-gouveia/harmoni-enhanced/releases)
 2. Download the version for your platform:
-   - **Windows**: `HARMONI.exe`
-   - **macOS (Apple Silicon)**: `HARMONI-macos-arm64.dmg`
+   - **Windows installer**: `HARMONI-Enhanced-Setup.exe`
+   - **Windows without installing**: `HARMONI-Enhanced-Windows.zip`
+   - **Ubuntu 24.04, Debian 13 or newer**: `harmoni-enhanced_amd64.deb`
+   - **Other Linux**: `Harmoni-Linux.tar.gz`
 
 ---
 
@@ -81,9 +83,18 @@ FFmpeg is bundled with the standalone releases. If for some reason it's missing:
 
 ## File Locations
 
-When running as a standalone executable, files are stored relative to the executable:
+### Installed copies
 
-### Windows
+The Windows installer and the `.deb` package keep the app and your files apart. Updating or uninstalling leaves your files alone.
+
+| | Windows | Linux |
+|---|---|---|
+| Settings and queue | `%LOCALAPPDATA%\HARMONI Enhanced` | `~/.local/share/HARMONI Enhanced` |
+| Music | `Music\HARMONI Enhanced` in your user folder | `~/Music/HARMONI Enhanced` |
+
+To move from the zip version to an installed one, close the app and copy `config.json` and `data` from the old folder to the settings folder above. Then choose your music folder in Settings.
+
+### Windows zip
 
 ```
 HARMONI.exe

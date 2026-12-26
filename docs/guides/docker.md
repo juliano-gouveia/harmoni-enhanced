@@ -21,6 +21,18 @@ When a bind-mounted file is missing, Docker creates an empty directory in its pl
 
 ---
 
+## Ready-made Image
+
+The image on GitHub Packages runs the command-line version with default settings. These volumes keep your data and music:
+
+```bash
+docker run --rm -it -p 8888:8888 \
+  -v harmoni-data:/app/data -v harmoni-music:/app/music \
+  ghcr.io/juliano-gouveia/harmoni-enhanced
+```
+
+To use your own settings, add `-v ./config.json:/app/config.json`. To save to a normal folder, use `-v ./music:/app/music`. On Linux that folder must be writable for user 10001: `sudo chown 10001 music`.
+
 ## Option A: Docker Compose (Recommended)
 
 ```bash

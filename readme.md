@@ -46,8 +46,10 @@ It also retries downloads YouTube refuses with a 403 error, finds songs uploaded
 
 Download from the [Releases](https://github.com/juliano-gouveia/harmoni-enhanced/releases) page:
 
-- **Windows**: `HARMONI-Enhanced-Windows.zip` — unzip it anywhere and double-click `HARMONI.exe`
-- **Linux**: `Harmoni-Linux.tar.gz` — built automatically and not tried yet
+- **Windows installer**: `HARMONI-Enhanced-Setup.exe` — adds a Start menu shortcut and an uninstaller, and needs no administrator rights
+- **Windows without installing**: `HARMONI-Enhanced-Windows.zip` — unzip it anywhere and double-click `HARMONI.exe`
+- **Ubuntu 24.04, Debian 13 or newer**: `harmoni-enhanced_amd64.deb` — install it with `sudo apt install ./harmoni-enhanced_amd64.deb`
+- **Other Linux**: `Harmoni-Linux.tar.gz`
 - **macOS**: there is no ready-made app yet, so use the Python installation below
 
 No Python installation required. FFmpeg, yt-dlp and Deno are bundled. Windows may warn about an unknown publisher because the app is not signed.
@@ -71,10 +73,15 @@ python main.py
 
 ### Option 3: Docker
 
+The command-line version, from [GitHub Packages](https://github.com/juliano-gouveia/harmoni-enhanced/pkgs/container/harmoni-enhanced):
+
 ```bash
-docker compose build
-docker compose run --rm --service-ports harmoni
+docker run --rm -it -p 8888:8888 \
+  -v harmoni-data:/app/data -v harmoni-music:/app/music \
+  ghcr.io/juliano-gouveia/harmoni-enhanced
 ```
+
+See the [Docker Guide](docs/guides/docker.md) to use your own folders and settings, or to build it yourself.
 
 ### Option 4: Build macOS from Source
 

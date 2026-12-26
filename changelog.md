@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-26
+
+### Added
+- **Windows installer** with a Start menu shortcut and an uninstaller. It needs no administrator rights.
+- **Linux package** (`.deb`) for Ubuntu 24.04, Debian 13 and newer.
+- **Docker image** of the command-line version on GitHub Packages, now with Deno.
+
+### Changed
+- **Installed copies** keep their settings and queue in your user folder and save to your Music folder. The zip version still keeps everything next to the app.
+
 ## [1.6.0] - 2026-12-26
 
 ### Added
