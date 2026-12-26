@@ -18,13 +18,17 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
-
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Skipped while GitHub Pages is off (Settings > Pages). The daily run may not
+    # be told whether Pages is on, and is then skipped too.
+    if: >-
+      github.event.repository.has_pages &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    # On the job, not the workflow, so that a skipped run can't cancel a real one.
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     environment:
       name: github-pages
