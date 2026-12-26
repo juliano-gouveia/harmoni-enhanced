@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+## [1.6.0] - 2026-12-26
+
+### Added
+- **Spotify theme**: Settings has a choice between the HARMONI look and one like the Spotify app, with black and dark gray, green and round buttons.
+
+### Changed
+- **View count**: When several YouTube videos fit a song, the one with more views is preferred. Spanish and Portuguese live versions are recognized too.
+
 ## [1.5.1] - 2026-12-25
 
 ### Changed

@@ -1,5 +1,6 @@
-"""Picks the YouTube search results that are the wanted song, going by their title, channel and length."""
+"""Picks the YouTube search results that are the wanted song, going by their title, channel, length and views."""
 
+import math
 import re
 import unicodedata
 from difflib import SequenceMatcher
@@ -15,6 +16,7 @@ OTHER_WORD_COST = 4  # one unexplained word in a video title counts as much as t
 MIN_JOINED_LENGTH = 6
 MIN_FUZZY_LENGTH = 5
 FUZZY_RATIO = 0.85
+VIEWS_WORTH = 2  # ten times the views make up for this many seconds
 LOOSE_TITLE_SHARE = 0.6
 LOOSE_OTHER_WORD_COST = 2
 LOOSE_COST = 30  # seconds a missing artist or another version counts for in the loose profile
@@ -22,8 +24,10 @@ LOOSE_COST = 30  # seconds a missing artist or another version counts for in the
 # A video with one of these is a different recording, unless the song's own title has the word too
 VERSION_WORDS = frozenset(
     "live remix cover karaoke instrumental acoustic sped slowed reverb nightcore 8d mashup reaction tutorial "
-    "choir clean bootleg demo parody performance performed".split()
+    "choir clean bootleg demo parody performance performed vivo concert concierto unplugged acustico acustica".split()
 )
+# Uploads of these often name the show or series, where another word in a remix means another remixer
+ACOUSTIC_WORDS = frozenset("unplugged acustico acustica".split())
 # Words that say what kind of upload it is, not which recording
 LABEL_WORDS = frozenset(
     "the a an and by of ft feat featuring with x prod official music video audio lyric lyrics lyrical letra visualizer "
@@ -124,9 +128,20 @@ def _score(track: dict, title: str, video: dict, seconds: float, allowed: float,
     if None in matches or not by_artist or not same_version:
         return None
     # "Song (Someone Else's Remix)" is not the remix the user has
-    if others > (0 if VERSION_WORDS & set(own_title) else MAX_OTHER_WORDS):
+    if others > (0 if (VERSION_WORDS - ACOUSTIC_WORDS) & set(own_title) else MAX_OTHER_WORDS):
         return None
     return difference + others * OTHER_WORD_COST
+
+
+def _popularity(video: dict) -> float:
+    """Return how many seconds a video's views are worth, 0 when they are unknown.
+
+    @param video: Search result, read for view_count.
+    """
+    try:
+        return VIEWS_WORTH * math.log10(max(1, int(video.get("view_count"))))
+    except (TypeError, ValueError):
+        return 0
 
 
 def rank_matches(
@@ -134,13 +149,15 @@ def rank_matches(
 ) -> list[str]:
     """Return the ids of the search results that are the song, the best one first.
 
+    Views only choose between videos that all fit, so a popular video of another version is still refused.
+
     @param track: Track dict with artist, track and optionally artists.
     @param title: Song title to look for, which may be simpler than the track's own.
-    @param videos: Search results with id, title, channel and duration.
+    @param videos: Search results with id, title, channel, duration and view_count.
     @param seconds: Song length.
     @param allowed: Allowed length difference in seconds.
     @param profile: One of PROFILES.
     """
-    scored = [(score, video["id"]) for video in videos
+    scored = [(score - _popularity(video), video["id"]) for video in videos
               if (score := _score(track, title, video, seconds, allowed, profile)) is not None]
     return [video_id for _, video_id in sorted(scored, key=lambda pair: pair[0])]

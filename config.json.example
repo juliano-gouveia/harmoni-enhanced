@@ -7,6 +7,7 @@
   "parallel_downloads": 4,
   "memory_limit_gb": 2,
   "match_profile": "normal",
+  "theme": "harmoni",
   "loose_match_seconds": 60,
   "video_picker_auto_next": false,
   "audio_format": "mp3",

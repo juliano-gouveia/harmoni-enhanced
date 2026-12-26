@@ -20,7 +20,7 @@ Built for downloading very large libraries, such as filling an iPod with thousan
 | **Song details** | Basic tags | Cover, album, album artist, track number, year, genre, label and more, ready for iPods |
 | **Big queues** | Slow with thousands of songs | Several times faster, with about half the memory |
 | **Keeping your PC usable** | - | Memory limit, and downloads make way for your other programs |
-| **Look** | - | New dark design with album covers and a sound wave that fills as you download |
+| **Look** | - | New dark design with album covers and a sound wave that fills as you download, or a Spotify-style theme |
 
 It also retries downloads YouTube refuses with a 403 error, finds songs uploaded under just their title by checking the channel name, finds songs YouTube hides from short searches, and stops with a clear message when a setting is wrong instead of failing every song. The [changelog](changelog.md) has the full list.
 
@@ -30,7 +30,8 @@ It also retries downloads YouTube refuses with a 403 error, finds songs uploaded
 - **Spotify Integration** - Download from your playlists and liked songs via OAuth
 - **YouTube Downloads** - Download from links or search by artist/song
 - **Parallel Downloads** - Download as many songs at once as you want, with live progress and a warning when YouTube may block you
-- **Matching Profiles** - Exact, Normal or Loose matching of the title, artist and length
+- **Matching Profiles** - Exact, Normal or Loose matching of the title, artist and length. When several videos fit, the one with more views wins
+- **Themes** - The HARMONI look, or black and green like the Spotify app ([screenshot](images/gui_spotify_theme.png))
 - **Queue That Survives a Restart** - Close the app and carry on later, even with thousands of songs
 - **Pick the Video Yourself** - When a song fails, choose the right YouTube video inside the app
 - **Queue Filters** - Show only failed, waiting or finished songs, pick which playlists to show, or search the queue

@@ -35,6 +35,22 @@ class TestBestMatch(unittest.TestCase):
         self.assertIsNone(self._match("Band", "Love", _video(1, "Band - Live", "x", 200)))
         self.assertIsNone(self._match("Band", "Summer 12345", _video(1, "Band - Summer 12346", "x", 200)))
 
+    def test_views_choose_between_videos_that_fit(self):
+        def video(number: int, title: str, seconds: float, views) -> dict:
+            return dict(_video(number, title, "Band", seconds), view_count=views)
+
+        official = video(2, "Song (Official Audio)", 201, 180_000_000)
+        self.assertEqual(self._match("Band", "Song", video(1, "Song", 200, 18_890), official), 2)
+        self.assertEqual(self._match("Band", "Song", video(1, "Song", 200, None), official), 2)
+        # A far more popular video still loses when it is much longer, and is refused when it is another version
+        self.assertEqual(self._match("Band", "Song", video(1, "Song", 200, 18_890), video(2, "Song", 218, 9e8)), 1)
+        for title in ("Song (Live)", "Song en vivo"):
+            self.assertEqual(self._match("Band", "Song", video(1, "Song", 200, 10), video(2, title, 200, 9e9)), 1)
+
+    def test_an_acoustic_song_may_name_its_series(self):
+        self.assertEqual(self._match("Band", "Song - Acústico", _video(1, "Band | Song - Acústico #2OUMAIS", "Band", 200)), 1)
+        self.assertIsNone(self._match("Band", "Song", _video(1, "Band | Song - Acústico", "Band", 200)))
+
     def test_loose_uses_its_own_length_difference(self):
         video = _video(1, "Song", "Someone", 255)
         self.assertEqual(self._match("Band", "Song", video, profile=LOOSE), 1)

@@ -29,7 +29,7 @@ def icon_button(text: str, icon: str, kind: str = "") -> QPushButton:
     @param icon: Icon name from gui.resources.glyphs.
     @param kind: Style name such as "secondary" or "danger". Empty for the main button.
     """
-    color = {"": "#ffffff", "danger": COLORS["error"]}.get(kind, COLORS["text"])
+    color = {"": COLORS["on_accent"], "danger": COLORS["error"]}.get(kind, COLORS["text"])
     button = QPushButton(text)
     button.setObjectName(kind)
     button.setIcon(glyph_icon(icon, color, disabled=COLORS["text_disabled"], size=16, gap=5))
@@ -350,7 +350,7 @@ class SongDelegate(QStyledItemDelegate):
             painter.drawPixmap(cover_rect, cover, source)
             painter.setClipping(False)
         else:
-            painter.fillPath(shape, QColor(COLORS["track"]))
+            painter.fillPath(shape, QColor(COLORS["border"]))
             paint_glyph(painter, "music", QRectF(cover_rect).adjusted(11, 11, -11, -11), COLORS["text_muted"])
 
         left = cover_rect.right() + 13

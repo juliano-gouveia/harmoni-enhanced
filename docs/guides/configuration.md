@@ -57,6 +57,7 @@ All settings are stored in `config.json` at the project root.
 | `parallel_downloads` | int | `4` | 0-100 | GUI: songs downloaded at the same time, `0` for no limit. yt-dlp puts YouTube's limit at about 300 videos an hour as a guest and 2,000 signed in, which is around 1 and 9 songs at once |
 | `memory_limit_gb` | int | `2` | 0-64 | GUI: most memory in GB that HARMONI and its downloads may use. New songs wait while it is reached. `0` means no limit |
 | `video_picker_auto_next` | bool | `false` | - | GUI: after picking a video or removing a song in the video picker, open the next failed song |
+| `theme` | string | `harmoni` | `harmoni`, `spotify` | GUI: colors and shapes of the app, from the next start |
 | `match_profile` | string | `normal` | `exact`, `normal`, `loose` | How closely a YouTube video has to match a song's title, artist and length |
 | `loose_match_seconds` | int | `60` | 5-600 | Seconds a video may differ from the song in the `loose` profile |
 | `match_duration_tolerance` | int | `15` | 0-120 | Seconds a video may differ from the song in the `normal` profile, plus 5 |

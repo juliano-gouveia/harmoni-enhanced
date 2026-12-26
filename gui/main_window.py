@@ -291,8 +291,9 @@ class MainWindow(QMainWindow):
         # Content container
         content_widget = QWidget()
         content_layout = QHBoxLayout(content_widget)
-        content_layout.setContentsMargins(0, 0, 3, 0)
-        content_layout.setSpacing(0)
+        gap = COLORS["sidebar_gap"]
+        content_layout.setContentsMargins(gap, 0, max(3, gap), 0)
+        content_layout.setSpacing(gap)
 
         # Sidebar
         self.sidebar = self._create_sidebar()
@@ -498,7 +499,7 @@ class MainWindow(QMainWindow):
 
         @param sidebar: The navigation list.
         """
-        panel = QWidget()
+        panel = QFrame()
         panel.setObjectName("sidebarPanel")
         panel.setFixedWidth(224)
         layout = QVBoxLayout(panel)

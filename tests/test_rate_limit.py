@@ -10,6 +10,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication
 
 from config import DEFAULT_CONFIG, validate_config
+from gui import styles
 from downloader.rate_limit import rate_warning
 from gui.views.downloads_view import DownloadsView
 from gui.views.settings_view import SettingsView
@@ -74,6 +75,18 @@ class TestSongsAtOnce(unittest.TestCase):
         self.assertTrue(label.isVisible())
 
 
+class TestThemes(unittest.TestCase):
+    def test_themes_have_the_same_parts_and_change_the_stylesheet(self):
+        self.addCleanup(styles.apply_theme, app)
+        self.assertEqual(set(styles.THEMES["spotify"]), set(styles.THEMES["harmoni"]))
+        styles.apply_theme(app, "spotify")
+        self.assertIn("#1ed760", app.styleSheet())
+        self.assertEqual(styles.COLORS["on_accent"], "#000000")
+        for theme in ("harmoni", None, "unknown"):
+            styles.apply_theme(app, theme)
+            self.assertNotIn("#1ed760", app.styleSheet())
+
+
 class TestMatchingSettings(unittest.TestCase):
     def test_profile_is_saved_and_loose_shows_its_seconds(self):
         saved = {}
@@ -88,9 +101,11 @@ class TestMatchingSettings(unittest.TestCase):
             view.match_combo.setCurrentText("Loose")
             self.assertFalse(view.loose_spin.isHidden())
             view.loose_spin.setValue(90)
+            view.theme_combo.setCurrentText("Spotify")
             view._save_settings()
         self.assertEqual((saved["match_profile"], saved["loose_match_seconds"]), ("loose", 90))
         self.assertEqual(view.match_combo.currentText(), "Loose")
+        self.assertEqual((saved["theme"], view.theme_combo.currentText()), ("spotify", "Spotify"))
 
 
 if __name__ == "__main__":

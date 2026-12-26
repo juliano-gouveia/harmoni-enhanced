@@ -233,6 +233,22 @@ class SettingsView(QWidget):
         deps_layout.addLayout(ytdlp_path_row)
 
         # Output Settings Group
+        look_group = QGroupBox("Appearance")
+        look_layout = QVBoxLayout(look_group)
+        look_layout.setSpacing(10)
+        look_label = QLabel("Theme")
+        look_label.setObjectName("muted")
+        look_layout.addWidget(look_label)
+        self.theme_combo = ScrollSafeComboBox()
+        for name, theme in (("HARMONI", "harmoni"), ("Spotify", "spotify")):
+            self.theme_combo.addItem(name, theme)
+        self.theme_combo.setMaximumWidth(200)
+        look_layout.addWidget(self.theme_combo)
+        look_hint = QLabel("A new theme shows the next time you open the app.")
+        look_hint.setObjectName("muted")
+        look_layout.addWidget(look_hint)
+        layout.addWidget(look_group)
+
         output_group = QGroupBox("Music folder")
         output_layout = QVBoxLayout(output_group)
         output_layout.setSpacing(10)
@@ -452,6 +468,7 @@ class SettingsView(QWidget):
         self.format_combo.setCurrentText(self.config.get("audio_format", "mp3"))
         self.client_id_input.setText(self.config.get("spotify_client_id", ""))
         self.redirect_uri_input.setText(self.config.get("spotify_redirect_uri", "http://127.0.0.1:8888/callback"))
+        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self.config.get("theme"))))
         self.match_combo.setCurrentIndex(self.match_combo.findData(match_profile(self.config)))
         self.loose_spin.setValue(self.config.get("loose_match_seconds", 60))
         self._update_match_hint()
@@ -738,6 +755,7 @@ class SettingsView(QWidget):
             self.config["output_dir"] = output_dir
             self.config["audio_format"] = self.format_combo.currentText()
             self.config["spotify_client_id"] = self.client_id_input.text().strip()
+            self.config["theme"] = self.theme_combo.currentData()
             self.config["match_profile"] = self.match_combo.currentData()
             self.config["loose_match_seconds"] = self.loose_spin.value()
             self.config["memory_limit_gb"] = self.memory_spin.value()

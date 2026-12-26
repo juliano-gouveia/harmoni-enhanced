@@ -207,7 +207,7 @@ def main():
         sys.exit(1)
 
     from gui.styles import apply_theme
-    apply_theme(app)
+    apply_theme(app, config.get("theme"))
 
     # Create and show main window
     from gui.main_window import MainWindow

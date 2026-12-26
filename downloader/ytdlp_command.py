@@ -448,7 +448,7 @@ def _search(
         (config.get("ytdlp_path") or "").strip() or "yt-dlp",
         query,
         *extra_args,
-        "--flat-playlist", "--print", "%(.{id,title,channel,uploader,duration})j",
+        "--flat-playlist", "--print", "%(.{id,title,channel,uploader,duration,view_count})j",
     ]
     lines, failed = _run_ytdlp(cmd, popen_hook, cancel_check, None)
     videos = []

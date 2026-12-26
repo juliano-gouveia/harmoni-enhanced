@@ -1,4 +1,4 @@
-"""QSS Stylesheets for HARMONI GUI dark theme."""
+"""QSS stylesheet and the color themes of the HARMONI GUI."""
 
 import os
 
@@ -6,8 +6,8 @@ _ICONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "
 CHECK_ICON = f"{_ICONS}/check.png"
 CHEVRON_ICON = f"{_ICONS}/chevron_down.png"
 
-# Color palette. The blues come from the app icon, on dark surfaces that get lighter the closer they are.
-COLORS = {
+# The blues come from the app icon, on dark surfaces that get lighter the closer they are.
+_HARMONI = {
     "background": "#12161f",
     "background_light": "#262d3b",
     "background_dark": "#0a0d13",
@@ -33,9 +33,61 @@ COLORS = {
     "border_light": "#3b4457",
     "input_bg": "#1a1f2a",
     "track": "#2a3140",
+    "on_accent": "#ffffff",  # text and icons on the accent color
+    "menu_hover": "#1f75e5",
+    "sidebar_hover": "#12161f",
+    "sidebar_gap": 0,  # pixels around the sidebar, which make it a panel of its own
+    "button_radius": "9px",
+    "small_button_radius": "8px",
+    "input_radius": "9px",
+    "panel_radius": "14px",
 }
 
-DARK_THEME = f"""
+# Black window, dark gray panels, one green for what matters and round buttons, as in the Spotify app
+_SPOTIFY = {
+    "background": "#121212",
+    "background_light": "#2a2a2a",
+    "background_dark": "#000000",
+    "background_card": "#1f1f1f",
+    "sidebar": "#121212",
+    "text": "#ffffff",
+    "text_secondary": "#b3b3b3",
+    "text_muted": "#a0a0a0",
+    "text_disabled": "#6a6a6a",
+    "accent": "#1ed760",
+    "accent_hover": "#3be477",
+    "accent_pressed": "#169c46",
+    "accent_bright": "#1ed760",
+    "accent_muted": "rgba(30, 215, 96, 0.14)",
+    "success": "#1ed760",
+    "success_muted": "rgba(30, 215, 96, 0.12)",
+    "error": "#ff6b78",
+    "error_pressed": "#c92f42",
+    "error_muted": "rgba(255, 107, 120, 0.12)",
+    "warning": "#ffa42b",
+    "warning_muted": "rgba(255, 164, 43, 0.10)",
+    "border": "#2a2a2a",
+    "border_light": "#4d4d4d",
+    "input_bg": "#1f1f1f",
+    "track": "#4d4d4d",
+    "on_accent": "#000000",
+    "menu_hover": "#3e3e3e",
+    "sidebar_hover": "#1a1a1a",
+    "sidebar_gap": 8,
+    "button_radius": "16px",
+    "small_button_radius": "15px",
+    "input_radius": "18px",
+    "panel_radius": "8px",
+}
+
+THEMES = {"harmoni": _HARMONI, "spotify": _SPOTIFY}
+DEFAULT_THEME = "harmoni"
+COLORS = dict(THEMES[DEFAULT_THEME])  # the colors in use, which apply_theme fills before any window is made
+
+
+def get_stylesheet() -> str:
+    """Return the application stylesheet in the colors in use."""
+    return f"""
 /* ===================== GLOBAL ===================== */
 QMainWindow, QDialog {{
     background-color: {COLORS["background_dark"]};
@@ -50,10 +102,15 @@ QWidget {{
 /* The page sits on the window as one lighter, rounded sheet */
 QFrame#page {{
     background-color: {COLORS["background"]};
-    border-radius: 14px;
+    border-radius: {COLORS["panel_radius"]};
 }}
 
 /* ===================== SIDEBAR ===================== */
+QFrame#sidebarPanel {{
+    background-color: {COLORS["sidebar"]};
+    border-radius: {COLORS["panel_radius"]};
+}}
+
 QListWidget#sidebar {{
     background-color: transparent;
     border: none;
@@ -70,7 +127,7 @@ QListWidget#sidebar::item {{
 }}
 
 QListWidget#sidebar::item:hover {{
-    background-color: {COLORS["background"]};
+    background-color: {COLORS["sidebar_hover"]};
     color: {COLORS["text"]};
 }}
 
@@ -115,7 +172,7 @@ QMenu::item {{
 }}
 
 QMenu::item:selected {{
-    background-color: {COLORS["accent"]};
+    background-color: {COLORS["menu_hover"]};
     color: white;
 }}
 
@@ -126,10 +183,10 @@ QMenu::item:disabled {{
 /* ===================== BUTTONS ===================== */
 QPushButton {{
     background-color: {COLORS["accent"]};
-    color: white;
+    color: {COLORS["on_accent"]};
     border: 1px solid transparent;
     padding: 8px 16px;
-    border-radius: 9px;
+    border-radius: {COLORS["button_radius"]};
     font-weight: 600;
     font-size: 13px;
     min-width: 70px;
@@ -175,16 +232,17 @@ QPushButton#tableBtn {{
     color: {COLORS["accent_bright"]};
     padding: 0 10px;
     font-size: 12px;
-    border-radius: 8px;
+    border-radius: {COLORS["small_button_radius"]};
 }}
 
 QPushButton#tableBtn:hover {{
     background-color: {COLORS["accent"]};
-    color: white;
+    color: {COLORS["on_accent"]};
 }}
 
 QMessageBox QPushButton {{
     background-color: {COLORS["background_light"]};
+    color: {COLORS["text"]};
 }}
 
 QMessageBox QPushButton:hover {{
@@ -193,6 +251,7 @@ QMessageBox QPushButton:hover {{
 
 QMessageBox QPushButton:default {{
     background-color: {COLORS["accent"]};
+    color: {COLORS["on_accent"]};
 }}
 
 QPushButton#danger {{
@@ -231,10 +290,11 @@ QPushButton#ghost:hover {{
 QLineEdit, QTextEdit, QComboBox, QSpinBox {{
     background-color: {COLORS["input_bg"]};
     border: 1px solid {COLORS["border"]};
-    border-radius: 9px;
+    border-radius: {COLORS["input_radius"]};
     padding: 8px 12px;
     color: {COLORS["text"]};
     selection-background-color: {COLORS["accent"]};
+    selection-color: {COLORS["on_accent"]};
     min-height: 20px;
 }}
 
@@ -269,7 +329,8 @@ QComboBox::down-arrow {{
 QComboBox QAbstractItemView {{
     background-color: {COLORS["background_light"]};
     border: 1px solid {COLORS["border_light"]};
-    selection-background-color: {COLORS["accent"]};
+    selection-background-color: {COLORS["menu_hover"]};
+    selection-color: white;
     outline: none;
     padding: 4px;
 }}
@@ -354,7 +415,7 @@ QTableWidget#queueTable QHeaderView::section {{
 QPushButton#dropdown {{
     background-color: {COLORS["input_bg"]};
     border: 1px solid {COLORS["border"]};
-    border-radius: 9px;
+    border-radius: {COLORS["input_radius"]};
     color: {COLORS["text"]};
     font-weight: normal;
     padding: 8px 34px 8px 12px;
@@ -477,7 +538,7 @@ QLabel#statLabel {{
 QGroupBox {{
     background-color: {COLORS["background_card"]};
     border: none;
-    border-radius: 14px;
+    border-radius: {COLORS["panel_radius"]};
     padding: 50px 20px 18px 20px;
     font-size: 17px;
     font-weight: 600;
@@ -546,13 +607,13 @@ QToolTip {{
 QFrame#card {{
     background-color: {COLORS["background_card"]};
     border: none;
-    border-radius: 14px;
+    border-radius: {COLORS["panel_radius"]};
 }}
 
 QFrame#cardLink {{
     background-color: {COLORS["background_card"]};
     border: 1px solid transparent;
-    border-radius: 14px;
+    border-radius: {COLORS["panel_radius"]};
 }}
 
 QFrame#cardLink:hover {{
@@ -562,7 +623,7 @@ QFrame#cardLink:hover {{
 QFrame#cardWarning {{
     background-color: {COLORS["warning_muted"]};
     border: none;
-    border-radius: 14px;
+    border-radius: {COLORS["panel_radius"]};
 }}
 
 /* ===================== DROP ZONE ===================== */
@@ -598,18 +659,15 @@ QSplitter::handle {{
 """
 
 
-def get_stylesheet() -> str:
-    """Get the application stylesheet."""
-    return DARK_THEME
-
-
-def apply_theme(app):
-    """Give the whole app its look.
+def apply_theme(app, theme: str = DEFAULT_THEME):
+    """Give the whole app its look. Windows made earlier keep some of their old colors.
 
     @param app: The QApplication.
+    @param theme: Key of THEMES. An unknown one gives the default look.
     """
     from PySide6.QtGui import QColor, QPalette
 
+    COLORS.update(THEMES.get(theme, THEMES[DEFAULT_THEME]))
     # The native windows11 style paints its own accent bar on every selected cell under the stylesheet.
     app.setStyle("Fusion")
     # The stylesheet does not reach everything, for example placeholder text
@@ -618,7 +676,7 @@ def apply_theme(app):
         (QPalette.Window, "background_dark"), (QPalette.Base, "background_card"), (QPalette.Button, "background_light"),
         (QPalette.AlternateBase, "background_light"), (QPalette.WindowText, "text"), (QPalette.Text, "text"),
         (QPalette.ButtonText, "text"), (QPalette.PlaceholderText, "text_muted"), (QPalette.Highlight, "accent"),
-        (QPalette.HighlightedText, "text"), (QPalette.Link, "accent_bright"),
+        (QPalette.HighlightedText, "on_accent"), (QPalette.Link, "accent_bright"),
     ):
         palette.setColor(role, QColor(COLORS[color]))
     app.setPalette(palette)
