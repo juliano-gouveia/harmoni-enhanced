@@ -38,24 +38,15 @@ def check_dependencies():
         sys.exit(1)
 
 
-def get_app_dir() -> str:
-    """Get the application directory (works for both script and frozen exe)."""
-    import sys
-    if getattr(sys, 'frozen', False):
-        # Running as compiled exe
-        return os.path.dirname(sys.executable)
-    else:
-        # Running as script
-        return os.path.dirname(os.path.abspath(__file__))
-
-
 def create_default_config():
     """Create default config.json if it doesn't exist."""
     import shutil
 
-    app_dir = get_app_dir()
-    config_path = os.path.join(app_dir, "config.json")
-    example_path = os.path.join(app_dir, "config.json.example")
+    from constants import APP_DIR, is_installed
+
+    os.makedirs(APP_DIR, exist_ok=True)
+    config_path = os.path.join(APP_DIR, "config.json")
+    example_path = os.path.join(APP_DIR, "config.json.example")
 
     if not os.path.exists(config_path):
         if os.path.exists(example_path):
@@ -66,8 +57,12 @@ def create_default_config():
             import json
             from config import DEFAULT_CONFIG
 
+            config = dict(DEFAULT_CONFIG)
+            if is_installed():
+                # The data folder of an installed copy is hidden, so music goes where people look for it
+                config["output_dir"] = os.path.join(os.path.expanduser("~"), "Music", "HARMONI Enhanced")
             with open(config_path, "w", encoding="utf-8") as f:
-                json.dump(DEFAULT_CONFIG, f, indent=2)
+                json.dump(config, f, indent=2)
             print(f"Created default config.json")
 
 
@@ -76,12 +71,13 @@ def configure_bundled_binaries():
     import shutil
     import sys
     import stat
+    from constants import APP_DIR
 
     paths_to_add = []
 
     # Check config for custom paths first
     try:
-        config_path = os.path.join(get_app_dir(), "config.json")
+        config_path = os.path.join(APP_DIR, "config.json")
         if os.path.exists(config_path):
             import json
             with open(config_path, "r") as f:
@@ -102,7 +98,7 @@ def configure_bundled_binaries():
             paths_to_add.append(candidate)
 
     # Check for a local bin/ next to the script/executable
-    app_bin = os.path.join(get_app_dir(), 'bin')
+    app_bin = os.path.join(APP_DIR, 'bin')
     if os.path.isdir(app_bin) and app_bin not in paths_to_add:
         paths_to_add.append(app_bin)
 

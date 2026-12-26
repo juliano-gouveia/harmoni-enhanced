@@ -2,8 +2,27 @@ import os
 import sys
 
 
+INSTALLED_MARKER = "installed"  # file that the installer and the .deb package put next to the exe
+
+
+def is_installed() -> bool:
+    """Return whether this is an installed copy, which may not write next to its exe."""
+    return getattr(sys, "frozen", False) and os.path.exists(
+        os.path.join(os.path.dirname(sys.executable), INSTALLED_MARKER))
+
+
 def _app_dir() -> str:
-    """Return the exe folder when frozen, otherwise the folder holding this file."""
+    """Return where the config, the queue and other data go.
+
+    That is the user's data folder for an installed copy, the exe folder for a portable one,
+    and otherwise the folder holding this file.
+    """
+    if is_installed():
+        if sys.platform == "win32":
+            base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/AppData/Local")
+        else:
+            base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+        return os.path.normpath(os.path.join(base, "HARMONI Enhanced"))
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
     return os.path.dirname(os.path.abspath(__file__))

@@ -21,14 +21,20 @@ RUN apt-get update \
 
 # Install Python dependencies first to leverage Docker layer caching
 COPY requirements.txt /app/requirements.txt
+# The image runs the command-line version, so it needs neither the window toolkit nor the exe builder
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r /app/requirements.txt
+    && grep -viE '^(pyside6|pyinstaller)' requirements.txt > cli.txt \
+    && pip install --no-cache-dir -r cli.txt && rm cli.txt
+
+# Without a JavaScript runtime, YouTube refuses some downloads
+COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 
 # Copy the application code
 COPY . /app
 
 # Create necessary directories and set appropriate permissions
-RUN mkdir -p /app/data /app/data/exportify /app/music /app/export \
+RUN cp config.json.example config.json \
+    && mkdir -p /app/data /app/data/exportify /app/music /app/export \
     && useradd -m -u 10001 appuser \
     && chown -R appuser:appuser /app
 

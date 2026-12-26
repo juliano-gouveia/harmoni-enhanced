@@ -4,23 +4,11 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
+from constants import APP_DIR
 from utils.jsonio import write_json_atomic
 from utils.logger import log_warning
 
-
-def _get_default_cache_path():
-    """Resolve token cache path relative to the app directory, not the working directory."""
-    try:
-        import sys
-        if getattr(sys, 'frozen', False):
-            base = os.path.dirname(sys.executable)
-        else:
-            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    except Exception:
-        base = "."
-    return os.path.join(base, "data", "spotify_tokens.json")
-
-DEFAULT_TOKEN_CACHE_PATH = _get_default_cache_path()
+DEFAULT_TOKEN_CACHE_PATH = os.path.join(APP_DIR, "data", "spotify_tokens.json")
 
 
 @dataclass(frozen=True)

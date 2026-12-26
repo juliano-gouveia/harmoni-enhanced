@@ -9,6 +9,7 @@ from typing import Iterable, Optional
 
 from PySide6.QtCore import QThread, Signal
 
+from constants import APP_DIR
 from downloader.ytdlp_command import BAD_ARGS_PREFIX, run_download
 from gui.workers.download_queue import DownloadQueue, DownloadStatus, QueueItem
 from utils import log_error, log_info, log_warning
@@ -259,17 +260,8 @@ class DownloadWorker(QThread):
         output_dir = self.config.get("output_dir", "music")
         audio_format = self.config.get("audio_format", "mp3")
 
-        # Handle relative paths - make absolute from project root
         if not os.path.isabs(output_dir):
-            # Get the project root (where gui_main.py is)
-            import sys
-            if getattr(sys, 'frozen', False):
-                # Running as compiled executable
-                base_dir = os.path.dirname(sys.executable)
-            else:
-                # Running as script
-                base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-            output_dir = os.path.join(base_dir, output_dir)
+            output_dir = os.path.join(APP_DIR, output_dir)
 
         output_dir = item_output_dir(
             output_dir,

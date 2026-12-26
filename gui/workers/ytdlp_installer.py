@@ -10,6 +10,8 @@ from urllib.error import URLError
 
 from PySide6.QtCore import QThread, Signal
 
+from constants import APP_DIR
+
 
 # yt-dlp standalone binary URLs from GitHub releases
 YTDLP_URLS = {
@@ -38,13 +40,8 @@ class YtdlpInstallerWorker(QThread):
                 self.install_dir = os.path.join(
                     os.path.expanduser("~/Library/Application Support/HARMONI"), "bin"
                 )
-            elif getattr(sys, 'frozen', False):
-                # Windows/Linux frozen: install next to the executable
-                self.install_dir = os.path.join(os.path.dirname(sys.executable), "bin")
             else:
-                # Dev mode: install in project_root/bin
-                project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-                self.install_dir = os.path.join(project_root, "bin")
+                self.install_dir = os.path.join(APP_DIR, "bin")
         else:
             self.install_dir = install_dir
 

@@ -13,6 +13,7 @@ if THIS_DIR not in os.sys.path:
 
 import config
 import constants
+import gui_main
 from managers import backup_manager, sync_manager
 from utils import jsonio
 
@@ -149,6 +150,20 @@ class TestConstantsPaths(unittest.TestCase):
         with mock.patch.object(sys, "frozen", True, create=True), \
                 mock.patch.object(sys, "executable", exe):
             self.assertEqual(constants._app_dir(), os.path.dirname(exe))
+
+    def test_installed_copy_keeps_its_data_in_the_user_folder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            open(os.path.join(folder, constants.INSTALLED_MARKER), "w").close()
+            home = os.path.join(folder, "user")
+            with mock.patch.object(sys, "frozen", True, create=True), \
+                    mock.patch.object(sys, "executable", os.path.join(folder, "HARMONI.exe")), \
+                    mock.patch.dict(os.environ, {"LOCALAPPDATA": home, "XDG_DATA_HOME": home}):
+                app_dir = constants._app_dir()
+                self.assertEqual(app_dir, os.path.join(home, "HARMONI Enhanced"))
+                with mock.patch.object(constants, "APP_DIR", app_dir):
+                    gui_main.create_default_config()
+            with open(os.path.join(app_dir, "config.json"), encoding="utf-8") as file:
+                self.assertTrue(json.load(file)["output_dir"].endswith(os.path.join("Music", "HARMONI Enhanced")))
 
     def test_backup_and_sync_paths_live_under_app_dir(self):
         app_dir = os.path.normcase(constants.APP_DIR)

@@ -208,7 +208,7 @@ class TestDownloadWorkerSingleTrack(unittest.TestCase):
             fake_base_dir = td
 
             with mock.patch("subprocess.Popen", return_value=_fake_popen(returncode=0)), \
-                 mock.patch("os.path.dirname", return_value=fake_base_dir):
+                 mock.patch("gui.workers.download_worker.APP_DIR", fake_base_dir):
                 worker._download_single(item)
 
             # The absolute output dir should have been created under the (mocked) base dir.

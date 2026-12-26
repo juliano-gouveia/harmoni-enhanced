@@ -1,21 +1,9 @@
 import os
-import sys
 from typing import Any, Dict, Optional
 
+from constants import APP_DIR
 from utils.jsonio import load_json, write_json_atomic
 
-
-def get_app_dir() -> str:
-    """Get the application directory (works for both script and frozen exe)."""
-    if getattr(sys, 'frozen', False):
-        # Running as compiled exe
-        return os.path.dirname(sys.executable)
-    else:
-        # Running as script
-        return os.path.dirname(os.path.abspath(__file__))
-
-
-APP_DIR = get_app_dir()
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 
 PATH_CONFIG_KEYS = ("tracks_file", "playlists_file", "output_dir", "exportify_watch_folder")
